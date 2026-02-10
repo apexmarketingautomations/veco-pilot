@@ -1,0 +1,63 @@
+# Save this as local_bridge.py on your PC
+import sys
+import os
+from flask import Flask, request
+
+# --- SETUP DAVINCI CONNECTION ---
+# You usually need to tell Python where DaVinci libraries are.
+# Adjust this path based on your OS (Windows/Mac)
+# sys.path.append("C:/Program Files/Blackmagic Design/DaVinci Resolve/Developer/Scripting/Modules/")
+try:
+    import DaVinciResolveScript as dvr
+    resolve = dvr.scriptapp("Resolve")
+    fusion = resolve.Fusion()
+except ImportError:
+    print("Could not find DaVinci Resolve API. Make sure Resolve is open.")
+    sys.exit()
+
+app = Flask(__name__)
+
+# --- PRE-DEFINED SAFE FUNCTIONS ---
+def add_mask_and_blur(shape="Circle"):
+    """
+    This is a safe function. It doesn't run raw code.
+    It uses the API to do exactly what we want, nothing else.
+    """
+    comp = fusion.GetCurrentComp()
+    comp.Lock() # Lock flow to prevent crashes while editing
+    
+    # 1. Add the Mask
+    if shape.lower() == "rectangle":
+        mask_node = comp.AddTool("RectangleMask")
+    else:
+        mask_node = comp.AddTool("EllipseMask")
+        
+    # 2. Add the Blur
+    blur_node = comp.AddTool("Blur")
+    
+    # 3. Connect them (Mask Output -> Blur Effect Mask Input)
+    # Note: Input names vary by node, usually "EffectMask" or similar
+    blur_node.FindMainInput(1).ConnectTo(mask_node.FindMainOutput(1))
+    
+    comp.Unlock()
+    return "Added Mask and Blur successfully."
+
+@app.route('/execute', methods=['POST'])
+def execute_command():
+    data = request.json
+    intent = data.get("intent") # The AI tells us WHAT to do, not HOW to do it
+    
+    if intent == "mask_blur":
+        shape_type = data.get("shape", "Circle")
+        result = add_mask_and_blur(shape_type)
+        return {"status": "success", "message": result}
+    
+    elif intent == "tracker":
+        # You would write a function for tracking here
+        return {"status": "success", "message": "Tracker added (placeholder)"}
+
+    return {"status": "error", "message": "Unknown command"}
+
+if __name__ == "__main__":
+    print("Server running... Use Ngrok to expose port 5000 to Replit.")
+    app.run(port=5000)
