@@ -22,37 +22,26 @@ export interface LogEntry {
   type: "info" | "success" | "error";
 }
 
-async function saveToHistory(intent: string, params: any, prompt: string | undefined, status: string, message: string) {
-  try {
-    await fetch("/api/history", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ intent, params: JSON.stringify(params), prompt, status, message }),
-    });
-    queryClient.invalidateQueries({ queryKey: ["/api/history"] });
-  } catch {}
-}
-
 export const useBridgeStore = create<BridgeState>()((set, get) => ({
-  bridgeUrl: "http://localhost:5000",
-  isConnected: true,
+  bridgeUrl: "",
+  isConnected: false,
   context: "fusion",
   logs: [],
-  
+
   setBridgeUrl: (url: string) => set({ bridgeUrl: url }),
   setIsConnected: (status: boolean) => set({ isConnected: status }),
   setContext: (context) => set({ context }),
-  
+
   addLog: (message: string, type: "info" | "success" | "error" = "info") => {
     const entry: LogEntry = {
       id: Math.random().toString(36).substring(7),
       timestamp: Date.now(),
       message,
-      type
+      type,
     };
-    set((state) => ({ logs: [entry, ...state.logs].slice(0, 50) }));
+    set((state) => ({ logs: [entry, ...state.logs].slice(0, 100) }));
   },
-  
+
   clearLogs: () => {
     set({ logs: [] });
     fetch("/api/history", { method: "DELETE" }).catch(() => {});
@@ -63,18 +52,25 @@ export const useBridgeStore = create<BridgeState>()((set, get) => ({
     const { bridgeUrl, addLog, setIsConnected } = get();
     try {
       addLog(`Checking connection to ${bridgeUrl}...`, "info");
-      if (!bridgeUrl) throw new Error("No URL provided");
-      await new Promise(resolve => setTimeout(resolve, 600));
-      setIsConnected(true);
-      addLog("Bridge connected successfully.", "success");
-      
+      if (!bridgeUrl) throw new Error("No bridge URL configured");
+
       await fetch("/api/settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ bridgeUrl, defaultContext: get().context }),
       });
-      
-      return true;
+
+      const res = await fetch("/api/bridge/health");
+      const data = await res.json();
+
+      if (data.status === "online") {
+        setIsConnected(true);
+        const resolveStatus = data.resolve_connected ? "Resolve connected" : "Demo mode";
+        addLog(`Bridge online (${resolveStatus}).`, "success");
+        return true;
+      } else {
+        throw new Error(data.message || "Bridge offline");
+      }
     } catch (err) {
       setIsConnected(false);
       addLog(`Connection failed: ${(err as Error).message}`, "error");
@@ -83,64 +79,37 @@ export const useBridgeStore = create<BridgeState>()((set, get) => ({
   },
 
   executeCommand: async (intent: string, params: any = {}, prompt?: string) => {
-    const { addLog } = get();
-    addLog(`Sending command: ${intent} ${JSON.stringify(params)}`, "info");
-    
+    const { addLog, isConnected } = get();
+    const payload = { intent, ...params, ...(prompt ? { prompt } : {}) };
+
+    addLog(`Sending: ${intent} ${JSON.stringify(params)}`, "info");
+
+    if (!isConnected) {
+      addLog("Not connected to bridge. Configure your Ngrok URL first.", "error");
+      return { status: "error", message: "Not connected" };
+    }
+
     try {
-      await new Promise(resolve => setTimeout(resolve, 800));
-      
-      let resultMessage = "Command executed.";
-      
-      if (intent === "mask_blur") {
-        resultMessage = `Successfully added ${params.shape} Mask & Blur to Fusion composition.`;
-        addLog(resultMessage, "success");
-      } else if (intent === "tracker") {
-        resultMessage = "Tracker node added to active tool.";
-        addLog(resultMessage, "success");
-      } else if (intent === "master_track") {
-        addLog(`Starting AI Analysis (YOLOv8) for '${params.prompt}'...`, "info");
-        await new Promise(resolve => setTimeout(resolve, 1500));
-        addLog("Generating frame-by-frame masks...", "info");
-        await new Promise(resolve => setTimeout(resolve, 1500));
-        addLog("Importing mask sequence to Fusion...", "info");
-        await new Promise(resolve => setTimeout(resolve, 800));
-        resultMessage = "Master Masking Complete. Loader node connected.";
-        addLog(resultMessage, "success");
-      } else if (intent === "beauty_mode") {
-        addLog("Initiating AI Beauty Enhancement Pipeline...", "info");
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        addLog("Added 'ColorCorrector' node for skin grading.", "success");
-        await new Promise(resolve => setTimeout(resolve, 600));
-        addLog("Added 'SoftGlow' node for skin smoothing.", "success");
-        await new Promise(resolve => setTimeout(resolve, 800));
-        addLog("Connecting AI Mask to ColorCorrector Input 1991 (EffectMask)...", "info");
-        await new Promise(resolve => setTimeout(resolve, 600));
-        resultMessage = "Beauty Mode Pipeline Active.";
-        addLog(resultMessage, "success");
-      } else if (intent === "yolo_world") {
-        const searchPrompt = prompt || params.prompt || "object";
-        addLog(`AI Engine Running on Apple Silicon...`, "info");
-        addLog(`Searching video for '${searchPrompt}' using YOLO-World...`, "info");
-        await new Promise(resolve => setTimeout(resolve, 2000));
-        addLog(`   Processed 100 frames...`, "info");
-        await new Promise(resolve => setTimeout(resolve, 800));
-        addLog(`   Processed 240 frames...`, "info");
-        addLog("Tracking Complete.", "success");
-        await new Promise(resolve => setTimeout(resolve, 500));
-        resultMessage = `Created mask for '${searchPrompt}' and attached to ColorCorrector.`;
-        addLog(resultMessage, "success");
+      const res = await fetch("/api/bridge/execute", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+      queryClient.invalidateQueries({ queryKey: ["/api/history"] });
+
+      if (data.status === "success") {
+        addLog(data.message, "success");
       } else {
-        addLog(resultMessage, "success");
+        addLog(`Error: ${data.message}`, "error");
       }
-      
-      await saveToHistory(intent, params, prompt, "success", resultMessage);
-      return { status: "success", message: resultMessage };
-      
+
+      return data;
     } catch (err) {
-      const errMsg = `Command failed: ${(err as Error).message}`;
+      const errMsg = `Bridge request failed: ${(err as Error).message}`;
       addLog(errMsg, "error");
-      await saveToHistory(intent, params, prompt, "error", errMsg);
-      throw err;
+      return { status: "error", message: errMsg };
     }
   },
 }));

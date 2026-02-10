@@ -87,5 +87,83 @@ export async function registerRoutes(
     res.json(settings);
   });
 
+  // --- BRIDGE PROXY ---
+  // Forwards commands from the dashboard to the user's local Python bridge
+  // This avoids CORS issues since the server makes the request, not the browser
+  app.post("/api/bridge/execute", async (req, res) => {
+    const settings = await storage.getBridgeSettings();
+    const bridgeUrl = settings.bridgeUrl;
+
+    if (!bridgeUrl) {
+      return res.status(400).json({ status: "error", message: "No bridge URL configured. Set it in settings." });
+    }
+
+    const { intent, ...params } = req.body;
+
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 120000); // 2 min timeout for AI tasks
+
+      const response = await fetch(`${bridgeUrl}/execute`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ intent, ...params }),
+        signal: controller.signal,
+      });
+
+      clearTimeout(timeout);
+
+      const data = await response.json();
+
+      // Save to history
+      await storage.createCommandHistory({
+        intent,
+        params: JSON.stringify(params),
+        prompt: params.prompt || null,
+        status: data.status || "success",
+        message: data.message || "Executed",
+      });
+
+      res.json(data);
+    } catch (err: any) {
+      const message = err.name === "AbortError"
+        ? "Request timed out. The AI task may still be running on your machine."
+        : `Bridge unreachable at ${bridgeUrl}: ${err.message}`;
+
+      await storage.createCommandHistory({
+        intent,
+        params: JSON.stringify(params),
+        prompt: params.prompt || null,
+        status: "error",
+        message,
+      });
+
+      res.status(502).json({ status: "error", message });
+    }
+  });
+
+  // Health check proxy
+  app.get("/api/bridge/health", async (_req, res) => {
+    const settings = await storage.getBridgeSettings();
+    const bridgeUrl = settings.bridgeUrl;
+
+    if (!bridgeUrl) {
+      return res.json({ status: "offline", message: "No bridge URL configured" });
+    }
+
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+
+      const response = await fetch(`${bridgeUrl}/health`, { signal: controller.signal });
+      clearTimeout(timeout);
+
+      const data = await response.json();
+      res.json({ status: "online", ...data });
+    } catch {
+      res.json({ status: "offline", message: `Cannot reach ${bridgeUrl}` });
+    }
+  });
+
   return httpServer;
 }
