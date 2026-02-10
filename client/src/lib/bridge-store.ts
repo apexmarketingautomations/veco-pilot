@@ -89,6 +89,17 @@ export const useBridgeStore = create<BridgeState>()(
              await new Promise(resolve => setTimeout(resolve, 800));
              addLog("Master Masking Complete. Loader node connected.", "success");
              return { status: "success", message: "Master Masking Complete" };
+          } else if (intent === "beauty_mode") {
+             addLog("Initiating AI Beauty Enhancement Pipeline...", "info");
+             await new Promise(resolve => setTimeout(resolve, 1000));
+             addLog("Added 'ColorCorrector' node for skin grading.", "success");
+             await new Promise(resolve => setTimeout(resolve, 600));
+             addLog("Added 'SoftGlow' node for skin smoothing.", "success");
+             await new Promise(resolve => setTimeout(resolve, 800));
+             addLog("Connecting AI Mask to ColorCorrector Input 1991 (EffectMask)...", "info");
+             await new Promise(resolve => setTimeout(resolve, 600));
+             addLog("Beauty Mode Pipeline Active.", "success");
+             return { status: "success", message: "Beauty Mode Active" };
           }
           
           addLog("Command executed.", "success");

@@ -9,7 +9,8 @@ import {
   Scissors,
   Music,
   Zap,
-  LayoutTemplate
+  LayoutTemplate,
+  Sparkles
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -58,6 +59,14 @@ const actions: Action[] = [
     intent: "master_track",
     params: { prompt: "person" },
     color: "bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20 border-emerald-500/20",
+    context: "fusion"
+  },
+  {
+    id: "beauty-mode",
+    label: "AI Beauty Mode",
+    icon: <Sparkles className="w-5 h-5" />,
+    intent: "beauty_mode",
+    color: "bg-pink-500/10 text-pink-500 hover:bg-pink-500/20 border-pink-500/20",
     context: "fusion"
   },
   
