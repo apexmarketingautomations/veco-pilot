@@ -135,7 +135,6 @@ export function CommandPalette() {
               variant="outline"
               className={`w-full h-32 flex flex-col items-center justify-center gap-3 border ${action.color} transition-all duration-300 relative overflow-hidden group`}
               onClick={() => executeCommand(action.intent, action.params)}
-              disabled={!isConnected}
             >
               <div className="absolute inset-0 bg-gradient-to-br from-white/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
               <div className="p-3 rounded-full bg-background/50 backdrop-blur-sm shadow-sm group-hover:scale-110 transition-transform duration-300">

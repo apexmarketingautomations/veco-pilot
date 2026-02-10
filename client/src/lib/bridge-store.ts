@@ -26,7 +26,7 @@ export const useBridgeStore = create<BridgeState>()(
   persist(
     (set, get) => ({
       bridgeUrl: "http://localhost:5000",
-      isConnected: false,
+      isConnected: true,
       context: "fusion",
       logs: [],
       
