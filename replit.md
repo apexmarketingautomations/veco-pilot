@@ -1,0 +1,94 @@
+# Resolve Bridge
+
+## Overview
+
+Resolve Bridge is an AI Copilot web interface for DaVinci Resolve. It provides a dashboard where users can browse, search, and execute pre-defined scripts/commands that communicate with a local DaVinci Resolve instance via a bridge connection. The app supports multiple DaVinci Resolve contexts (Fusion, Color, Edit, Fairlight/Audio) and features a "Magic Bar" for natural language AI-powered command generation using YOLO-based object detection and masking.
+
+The project follows a full-stack TypeScript architecture with a React frontend, Express backend, and PostgreSQL database.
+
+## Recent Changes (Feb 10 2026)
+- Converted from mockup to full-stack application
+- Created PostgreSQL database with tables: scripts, command_history, bridge_settings
+- Implemented server/db.ts, server/storage.ts (DatabaseStorage), server/seed.ts
+- Built REST API routes for scripts CRUD, command history, and bridge settings
+- Frontend now fetches scripts from database (CommandPalette, ScriptLibrary)
+- Command execution logs saved to database history
+- 16 default scripts seeded across Fusion, Color, Edit, and Audio contexts
+
+## User Preferences
+
+Preferred communication style: Simple, everyday language.
+
+## System Architecture
+
+### Frontend Architecture
+- **Framework**: React with TypeScript, bundled via Vite
+- **Routing**: Wouter (lightweight client-side router)
+- **State Management**: Zustand for bridge connection state (`bridge-store.ts`), TanStack React Query for server state
+- **UI Components**: shadcn/ui (new-york style) built on Radix UI primitives
+- **Styling**: Tailwind CSS v4 with CSS variables for theming, dark mode by default (professional video tool aesthetic)
+- **Animations**: Framer Motion for UI transitions
+- **Fonts**: Inter (sans-serif) and JetBrains Mono (monospace for console/code)
+- **Entry point**: `client/src/main.tsx`, single-page app with Dashboard as the main route
+- **Path aliases**: `@/*` maps to `client/src/*`, `@shared/*` maps to `shared/*`
+
+### Backend Architecture
+- **Framework**: Express 5 on Node.js with TypeScript (via tsx)
+- **HTTP Server**: Node's `createServer` wrapping Express
+- **API Design**: RESTful JSON API under `/api/*` prefix
+- **Key API Routes**:
+  - `GET/POST /api/scripts` — CRUD for automation scripts (with search and context filtering)
+  - `PATCH/DELETE /api/scripts/:id` — Update/delete scripts
+  - `POST /api/scripts/:id/favorite` — Toggle favorites
+  - `GET/POST /api/history` — Command execution history
+  - `GET/PATCH /api/settings` — Bridge connection settings
+- **Development**: Vite dev server middleware with HMR for frontend, tsx for backend hot-reload
+- **Production**: Client built to `dist/public`, server bundled via esbuild to `dist/index.cjs`
+- **Database seeding**: `server/seed.ts` populates default scripts on first run
+
+### Data Storage
+- **Database**: PostgreSQL via `DATABASE_URL` environment variable
+- **ORM**: Drizzle ORM with `drizzle-zod` for schema validation
+- **Schema** (in `shared/schema.ts`):
+  - `scripts` — Stores automation script definitions (name, intent, category, context, params, icon, color, favorite status, sort order)
+  - `command_history` — Logs executed commands with intent, params, status, and timestamps
+  - `bridge_settings` — Stores bridge URL and default context (singleton row)
+- **Migrations**: Managed via `drizzle-kit push` (schema push approach, not migration files)
+- **Session storage**: `connect-pg-simple` is available as a dependency for PostgreSQL-backed sessions
+
+### Bridge Communication Pattern
+- The frontend maintains a Zustand store (`bridge-store.ts`) that tracks bridge URL, connection status, and active DaVinci Resolve context
+- Commands are dispatched as intents (e.g., `mask_blur`, `master_track`, `yolo_world`) with parameters
+- The bridge URL points to a local Python Flask server running on the user's machine that interfaces with DaVinci Resolve's scripting API
+- Command execution results are logged to both the in-memory console and the database history
+
+### Build System
+- **Development**: `npm run dev` starts tsx watching `server/index.ts`, which sets up Vite middleware for frontend HMR
+- **Production build**: `npm run build` runs `script/build.ts` which builds the client with Vite and the server with esbuild, bundling key dependencies to reduce cold start times
+- **Type checking**: `npm run check` runs TypeScript compiler in `noEmit` mode
+
+## External Dependencies
+
+### Database
+- **PostgreSQL** — Required, connection via `DATABASE_URL` environment variable. Used for all persistent data (scripts, command history, settings).
+
+### Key NPM Packages
+- **drizzle-orm** + **drizzle-kit** — Database ORM and schema management
+- **express** v5 — HTTP server framework
+- **@tanstack/react-query** — Server state management
+- **zustand** — Client-side state management
+- **framer-motion** — Animations
+- **wouter** — Client-side routing
+- **zod** + **drizzle-zod** — Runtime validation
+- **shadcn/ui** components (Radix UI primitives) — Full component library
+- **date-fns** — Date formatting
+- **connect-pg-simple** — PostgreSQL session store (available but session auth not fully implemented)
+
+### External Integrations
+- **DaVinci Resolve Scripting API** — Connected via a local Python Flask bridge server (not part of this codebase, but reference scripts are in `attached_assets/`). The bridge translates web API intents into DaVinci Resolve scripting commands.
+- **YOLO/Ultralytics** — AI object detection and masking referenced in attached Python scripts for the local bridge component. Not run on the web server itself.
+
+### Replit-Specific
+- `@replit/vite-plugin-runtime-error-modal` — Error overlay in development
+- `@replit/vite-plugin-cartographer` and `@replit/vite-plugin-dev-banner` — Development tooling (conditionally loaded)
+- Custom `vite-plugin-meta-images` — Updates OpenGraph meta tags with deployment URL
