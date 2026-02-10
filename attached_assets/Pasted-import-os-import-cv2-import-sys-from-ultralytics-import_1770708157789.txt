@@ -1,0 +1,100 @@
+import os
+import cv2
+import sys
+from ultralytics import YOLO
+
+# --- SETUP DAVINCI CONNECTION ---
+# (Standard boilerplate to connect to Resolve)
+try:
+    import DaVinciResolveScript as dvr
+    resolve = dvr.scriptapp("Resolve")
+    fusion = resolve.Fusion()
+except ImportError:
+    print("Open DaVinci Resolve first!")
+    sys.exit()
+
+def master_track_and_mask(prompt="person"):
+    """
+    The 'God Mode' function. 
+    1. Finds the source video of the selected clip.
+    2. Runs AI Tracking (YOLOv8-Seg) on it in the background.
+    3. Generates a mask sequence.
+    4. Imports it back into Fusion.
+    """
+    
+    # 1. GET THE CURRENT CLIP INFO
+    project = resolve.GetProjectManager().GetCurrentProject()
+    timeline = project.GetCurrentTimeline()
+    item = timeline.GetCurrentVideoItem() # The clip the cursor is on
+    
+    # Get the file path of the source video on disk
+    media_pool_item = item.GetMediaPoolItem()
+    source_path = media_pool_item.GetClipProperty("File Path")
+    
+    print(f"Processing Source File: {source_path}")
+    
+    # 2. SETUP THE AI (YOLOv8 Segmentation)
+    # This model detects objects and creates MASKS, not just boxes.
+    model = YOLO('yolov8n-seg.pt')  # Nano model (fastest). Use 'yolov8x-seg.pt' for quality.
+    
+    # Create a folder to save the mask frames
+    mask_output_folder = os.path.join(os.path.dirname(source_path), "AI_Masks")
+    os.makedirs(mask_output_folder, exist_ok=True)
+    
+    # 3. RUN THE AI LOOP (The Heavy Lifting)
+    cap = cv2.VideoCapture(source_path)
+    frame_count = 0
+    
+    print("AI Engine Started... Generating Masks...")
+    
+    while cap.isOpened():
+        ret, frame = cap.read()
+        if not ret:
+            break
+            
+        # Run AI on this frame
+        # 'classes=0' means only look for people. You can change this based on prompt.
+        results = model.predict(frame, classes=[0], verbose=False) 
+        
+        # Generate the Black & White Mask
+        if results[0].masks is not None:
+            # Get the mask as a numpy array (0 = black, 255 = white)
+            mask_raw = results[0].masks.data[0].cpu().numpy()
+            
+            # Resize mask to match original frame size (YOLO resizes internally)
+            mask_img = cv2.resize(mask_raw, (frame.shape[1], frame.shape[0]))
+            
+            # Save as PNG
+            output_filename = os.path.join(mask_output_folder, f"mask_{frame_count:05d}.png")
+            
+            # Multiply by 255 to make it white (standard mask format)
+            cv2.imwrite(output_filename, mask_img * 255)
+        
+        frame_count += 1
+        if frame_count % 50 == 0:
+            print(f"Processed {frame_count} frames...")
+
+    cap.release()
+    print("AI Processing Complete.")
+
+    # 4. INJECT INTO FUSION
+    comp = fusion.GetCurrentComp()
+    comp.Lock()
+    
+    # Add the "Loader" node (This imports the sequence we just made)
+    loader = comp.AddTool("Loader")
+    
+    # Point it to the first frame of the sequence
+    # Fusion automatically detects it's a sequence (mask_0001, mask_0002...)
+    first_mask_file = os.path.join(mask_output_folder, "mask_00000.png")
+    loader.Map["Clip"] = first_mask_file
+    
+    # Add a Blur or Color node to prove it works
+    blur = comp.AddTool("Blur")
+    
+    # Connect Mask -> Blur
+    # "EffectMask" is usually Input 1991 or Input 2 depending on node
+    blur.FindMainInput(1991).ConnectTo(loader.FindMainOutput(1))
+    
+    comp.Unlock()
+    return "Masters Level Masking Complete."

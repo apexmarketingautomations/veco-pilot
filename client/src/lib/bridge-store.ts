@@ -80,6 +80,15 @@ export const useBridgeStore = create<BridgeState>()(
           } else if (intent === "tracker") {
              addLog("Tracker node added to active tool.", "success");
              return { status: "success", message: "Tracker added" };
+          } else if (intent === "master_track") {
+             addLog(`Starting AI Analysis (YOLOv8) for '${params.prompt}'...`, "info");
+             await new Promise(resolve => setTimeout(resolve, 1500)); // Simulate processing time
+             addLog("Generating frame-by-frame masks...", "info");
+             await new Promise(resolve => setTimeout(resolve, 1500));
+             addLog("Importing mask sequence to Fusion...", "info");
+             await new Promise(resolve => setTimeout(resolve, 800));
+             addLog("Master Masking Complete. Loader node connected.", "success");
+             return { status: "success", message: "Master Masking Complete" };
           }
           
           addLog("Command executed.", "success");

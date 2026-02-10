@@ -53,9 +53,10 @@ const actions: Action[] = [
   },
   {
     id: "magic-mask",
-    label: "Magic Mask",
+    label: "AI Magic Mask (YOLO)",
     icon: <Wand2 className="w-5 h-5" />,
-    intent: "magic_mask",
+    intent: "master_track",
+    params: { prompt: "person" },
     color: "bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20 border-emerald-500/20",
     context: "fusion"
   },
