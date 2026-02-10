@@ -1,0 +1,99 @@
+import os
+import cv2
+import sys
+# The Ultralytics library handles the Mac (MPS) acceleration automatically
+from ultralytics import YOLOWorld 
+
+# --- DAVINCI CONNECTION ---
+try:
+    import DaVinciResolveScript as dvr
+    resolve = dvr.scriptapp("Resolve")
+    fusion = resolve.Fusion()
+except ImportError:
+    print("⚠️  Open DaVinci Resolve first!")
+    sys.exit()
+
+def mac_smart_mask(prompt_text="face"):
+    """
+    1. Finds the current clip in DaVinci.
+    2. Uses YOLO-World to find specifically what you asked for.
+    3. Creates a mask sequence.
+    4. Imports it back to Fusion for grading/blurring.
+    """
+    
+    # 1. GET VIDEO PATH
+    project = resolve.GetProjectManager().GetCurrentProject()
+    timeline = project.GetCurrentTimeline()
+    item = timeline.GetCurrentVideoItem()
+    media_pool_item = item.GetMediaPoolItem()
+    video_path = media_pool_item.GetClipProperty("File Path")
+    
+    print(f"🎬  Processing: {video_path}")
+    print(f"🔍  Searching for: '{prompt_text}'")
+    
+    # 2. LOAD MODEL (YOLO-World)
+    # This model listens to text prompts!
+    model = YOLOWorld('yolov8s-world.pt') 
+    
+    # Tell the model what to look for (Custom Classes)
+    model.set_classes([prompt_text])
+    
+    # 3. RUN AI (Mac Optimized)
+    # The 'stream=True' makes it memory efficient for long videos
+    results = model.predict(video_path, stream=True, save=False, conf=0.2)
+    
+    # Setup Output Folder
+    output_folder = os.path.join(os.path.dirname(video_path), f"Masks_{prompt_text}")
+    os.makedirs(output_folder, exist_ok=True)
+    
+    frame_count = 0
+    print("🚀  AI Engine Running on Apple Silicon...")
+    
+    for r in results:
+        # Create a blank black mask for this frame
+        final_mask = np.zeros(r.orig_shape[:2], dtype=np.uint8)
+        
+        if r.masks is not None:
+            # Combine all found masks (in case there are two legs, etc.)
+            for mask_data in r.masks.data:
+                # Convert to numpy and resize to original frame size
+                m = mask_data.cpu().numpy()
+                m = cv2.resize(m, (r.orig_shape[1], r.orig_shape[0]))
+                
+                # Add to final mask (Logical OR)
+                final_mask = np.maximum(final_mask, m * 255)
+        
+        # Save Frame
+        filename = os.path.join(output_folder, f"mask_{frame_count:05d}.png")
+        cv2.imwrite(filename, final_mask)
+        
+        frame_count += 1
+        if frame_count % 100 == 0:
+            print(f"   Processed {frame_count} frames...")
+
+    print("✅  Tracking Complete.")
+
+    # 4. INJECT INTO FUSION
+    comp = fusion.GetCurrentComp()
+    comp.Lock()
+    
+    # Loader Node (The Mask Sequence)
+    loader = comp.AddTool("Loader")
+    loader.Map["Clip"] = os.path.join(output_folder, "mask_00000.png")
+    
+    # Color Corrector (For Beauty/Lighting Work)
+    cc = comp.AddTool("ColorCorrector")
+    
+    # Connect Mask -> Color Corrector
+    # "EffectMask" is the blue input on the node
+    cc.FindMainInput("EffectMask").ConnectTo(loader.FindMainOutput(1))
+    
+    comp.Unlock()
+    return f"Created mask for '{prompt_text}'"
+
+# --- MANUAL TEST ---
+# If you run this file directly, it will search for "face"
+if __name__ == "__main__":
+    import numpy as np # Needed for the blank mask creation
+    # You can change "face" to "leg", "arm", "tattoo", "red dress", etc.
+    mac_smart_mask("face")

@@ -100,6 +100,17 @@ export const useBridgeStore = create<BridgeState>()(
              await new Promise(resolve => setTimeout(resolve, 600));
              addLog("Beauty Mode Pipeline Active.", "success");
              return { status: "success", message: "Beauty Mode Active" };
+          } else if (intent === "yolo_world") {
+             addLog(`🚀 AI Engine Running on Apple Silicon...`, "info");
+             addLog(`🔍 Searching video for '${params.prompt}' using YOLO-World...`, "info");
+             await new Promise(resolve => setTimeout(resolve, 2000));
+             addLog(`   Processed 100 frames...`, "info");
+             await new Promise(resolve => setTimeout(resolve, 800));
+             addLog(`   Processed 240 frames...`, "info");
+             addLog("✅ Tracking Complete.", "success");
+             await new Promise(resolve => setTimeout(resolve, 500));
+             addLog(`Created mask for '${params.prompt}' and attached to ColorCorrector.`, "success");
+             return { status: "success", message: `Mask created for ${params.prompt}` };
           }
           
           addLog("Command executed.", "success");

@@ -23,7 +23,8 @@ export function MagicBar() {
       await new Promise(resolve => setTimeout(resolve, 1500));
       
       // Simulate successful execution of a generated script
-      await executeCommand("ai_command", { prompt: query });
+      // Map natural language to YOLO-World intent
+      await executeCommand("yolo_world", { prompt: query });
       setQuery("");
     } catch (error) {
       console.error(error);
