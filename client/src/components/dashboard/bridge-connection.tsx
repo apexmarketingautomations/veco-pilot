@@ -1,0 +1,109 @@
+import { useState } from "react";
+import { useBridgeStore } from "@/lib/bridge-store";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Wifi, WifiOff, RefreshCw, Settings2 } from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
+
+export function BridgeConnection() {
+  const { bridgeUrl, setBridgeUrl, isConnected, checkConnection } = useBridgeStore();
+  const [isChecking, setIsChecking] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+
+  const handleConnect = async () => {
+    setIsChecking(true);
+    await checkConnection();
+    setIsChecking(false);
+  };
+
+  return (
+    <Card className="border-border bg-card/50 backdrop-blur-sm overflow-hidden">
+      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+        <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
+          BRIDGE STATUS
+        </CardTitle>
+        <Badge 
+          variant={isConnected ? "default" : "destructive"}
+          className={`px-3 py-1 text-xs font-mono transition-colors ${isConnected ? 'bg-emerald-500/20 text-emerald-500 hover:bg-emerald-500/30' : 'bg-destructive/20 text-destructive hover:bg-destructive/30'}`}
+        >
+          {isConnected ? (
+            <span className="flex items-center gap-1.5">
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+              </span>
+              ONLINE
+            </span>
+          ) : (
+            <span className="flex items-center gap-1.5">
+              <WifiOff className="w-3 h-3" />
+              OFFLINE
+            </span>
+          )}
+        </Badge>
+      </CardHeader>
+      <CardContent>
+        <div className="flex items-center justify-between mb-4">
+          <div className="space-y-1">
+            <h3 className="text-2xl font-bold tracking-tight text-foreground">
+              {isConnected ? "Connected to Resolve" : "Waiting for Connection"}
+            </h3>
+            <p className="text-xs text-muted-foreground font-mono">
+              {bridgeUrl}
+            </p>
+          </div>
+          <Button 
+            variant="ghost" 
+            size="icon" 
+            onClick={() => setShowSettings(!showSettings)}
+            className="text-muted-foreground hover:text-foreground"
+          >
+            <Settings2 className="w-5 h-5" />
+          </Button>
+        </div>
+
+        <AnimatePresence>
+          {showSettings && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              className="space-y-3 pt-2 pb-4"
+            >
+              <div className="flex gap-2">
+                <Input
+                  value={bridgeUrl}
+                  onChange={(e) => setBridgeUrl(e.target.value)}
+                  placeholder="http://localhost:5000"
+                  className="font-mono text-sm bg-background/50 border-input/50 focus-visible:ring-primary/50"
+                />
+                <Button 
+                  onClick={handleConnect} 
+                  disabled={isChecking}
+                  className="bg-secondary text-secondary-foreground hover:bg-secondary/90"
+                >
+                  {isChecking ? <RefreshCw className="w-4 h-4 animate-spin" /> : "Connect"}
+                </Button>
+              </div>
+              <p className="text-[10px] text-muted-foreground">
+                Ensure local_bridge.py is running on your machine. Use Ngrok if running Replit in cloud.
+              </p>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {!isConnected && !showSettings && (
+           <Button 
+           variant="outline" 
+           className="w-full mt-2 border-dashed border-muted-foreground/30 hover:bg-accent/10 hover:border-accent"
+           onClick={() => setShowSettings(true)}
+         >
+           Configure Connection
+         </Button>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
