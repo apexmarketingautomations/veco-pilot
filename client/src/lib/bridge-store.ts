@@ -4,8 +4,10 @@ import { persist } from "zustand/middleware";
 interface BridgeState {
   bridgeUrl: string;
   isConnected: boolean;
+  context: "fusion" | "color" | "edit" | "fairlight";
   setBridgeUrl: (url: string) => void;
   setIsConnected: (status: boolean) => void;
+  setContext: (context: "fusion" | "color" | "edit" | "fairlight") => void;
   checkConnection: () => Promise<boolean>;
   executeCommand: (intent: string, params?: any) => Promise<any>;
   logs: LogEntry[];
@@ -25,10 +27,12 @@ export const useBridgeStore = create<BridgeState>()(
     (set, get) => ({
       bridgeUrl: "http://localhost:5000",
       isConnected: false,
+      context: "fusion",
       logs: [],
       
       setBridgeUrl: (url: string) => set({ bridgeUrl: url }),
       setIsConnected: (status: boolean) => set({ isConnected: status }),
+      setContext: (context) => set({ context }),
       
       addLog: (message: string, type: "info" | "success" | "error" = "info") => {
         const entry: LogEntry = {

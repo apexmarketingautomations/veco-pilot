@@ -1,57 +1,111 @@
 import { BridgeConnection } from "@/components/dashboard/bridge-connection";
 import { CommandPalette } from "@/components/dashboard/command-palette";
 import { ConsoleOutput } from "@/components/dashboard/console-output";
-import { Separator } from "@/components/ui/separator";
+import { MagicBar } from "@/components/dashboard/magic-bar";
+import { ScriptLibrary } from "@/components/dashboard/script-library";
+import { useBridgeStore } from "@/lib/bridge-store";
+import { 
+  Layers, 
+  Palette, 
+  Scissors, 
+  Music,
+  Settings,
+  Menu
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 
 export default function Dashboard() {
+  const { context, setContext } = useBridgeStore();
+
+  const contexts = [
+    { id: "fusion", label: "Fusion", icon: Layers },
+    { id: "color", label: "Color", icon: Palette },
+    { id: "edit", label: "Edit", icon: Scissors },
+    { id: "fairlight", label: "Audio", icon: Music },
+  ] as const;
+
   return (
-    <div className="min-h-screen bg-background text-foreground p-4 md:p-8 flex flex-col gap-6 max-w-7xl mx-auto">
-      {/* Header */}
-      <header className="flex items-center gap-4 pb-4">
-        <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-orange-500 to-blue-600 p-[1px] shadow-lg shadow-orange-500/20">
-            <div className="w-full h-full rounded-xl bg-black/90 backdrop-blur-sm flex items-center justify-center overflow-hidden">
-                <img src="/resolve-bridge-logo.png" alt="Logo" className="w-full h-full object-cover opacity-90" />
-            </div>
-        </div>
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Resolve Bridge</h1>
-          <p className="text-muted-foreground text-sm font-medium">Fusion Automation Assistant</p>
-        </div>
-      </header>
+    <div className="flex h-screen bg-background text-foreground overflow-hidden">
+      {/* Sidebar - Desktop */}
+      <div className="hidden md:block w-64 h-full shrink-0">
+        <ScriptLibrary />
+      </div>
 
-      {/* Main Content Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 flex-1">
-        
-        {/* Left Column: Controls */}
-        <div className="lg:col-span-2 space-y-6">
-          <BridgeConnection />
-          
-          <div>
-            <div className="flex items-center justify-between mb-4">
-               <h2 className="text-lg font-semibold tracking-tight">Fusion Tools</h2>
-               <span className="text-xs text-muted-foreground bg-muted/50 px-2 py-1 rounded font-mono">v1.0.0</span>
+      {/* Main Content */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Header */}
+        <header className="flex items-center justify-between p-4 border-b border-border bg-card/50 backdrop-blur-sm">
+          <div className="flex items-center gap-4">
+            <Sheet>
+              <SheetTrigger asChild>
+                <Button variant="ghost" size="icon" className="md:hidden">
+                  <Menu className="w-5 h-5" />
+                </Button>
+              </SheetTrigger>
+              <SheetContent side="left" className="p-0 w-72 border-r-border">
+                <ScriptLibrary />
+              </SheetContent>
+            </Sheet>
+            
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-orange-500 to-blue-600 p-[1px] shadow-sm">
+                <div className="w-full h-full rounded-lg bg-black flex items-center justify-center overflow-hidden">
+                    <img src="/resolve-bridge-logo.png" alt="Logo" className="w-full h-full object-cover opacity-90" />
+                </div>
+              </div>
+              <h1 className="font-bold tracking-tight hidden sm:block">Resolve Bridge</h1>
             </div>
-            <CommandPalette />
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-             {/* Info Cards */}
-             <div className="bg-card/50 border border-border rounded-lg p-4">
-                <h3 className="text-sm font-medium text-muted-foreground mb-2">ACTIVE NODE</h3>
-                <p className="text-xl font-mono text-primary truncate">Mediain1</p>
-             </div>
-             <div className="bg-card/50 border border-border rounded-lg p-4">
-                <h3 className="text-sm font-medium text-muted-foreground mb-2">TIMELINE TC</h3>
-                <p className="text-xl font-mono text-secondary">01:04:22:15</p>
-             </div>
+          <div className="flex items-center gap-2 bg-muted/50 p-1 rounded-lg border border-border">
+            {contexts.map((ctx) => (
+              <button
+                key={ctx.id}
+                onClick={() => setContext(ctx.id)}
+                className={`
+                  flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium transition-all
+                  ${context === ctx.id 
+                    ? "bg-background shadow-sm text-foreground ring-1 ring-border" 
+                    : "text-muted-foreground hover:text-foreground hover:bg-background/50"}
+                `}
+              >
+                <ctx.icon className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{ctx.label}</span>
+              </button>
+            ))}
+          </div>
+
+          <Button variant="ghost" size="icon" className="text-muted-foreground">
+            <Settings className="w-5 h-5" />
+          </Button>
+        </header>
+
+        {/* Scrollable Content */}
+        <div className="flex-1 overflow-y-auto p-4 md:p-8 pb-32">
+          <div className="max-w-6xl mx-auto space-y-6">
+            <BridgeConnection />
+            
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-semibold tracking-tight capitalize">
+                  {context} Tools
+                </h2>
+                <span className="text-xs text-muted-foreground font-mono">
+                  Context: {context.toUpperCase()}
+                </span>
+              </div>
+              <CommandPalette />
+            </div>
+
+            <div className="h-[300px]">
+              <ConsoleOutput />
+            </div>
           </div>
         </div>
 
-        {/* Right Column: Console */}
-        <div className="lg:h-full min-h-[400px]">
-          <ConsoleOutput />
-        </div>
-
+        {/* Magic Bar Overlay */}
+        <MagicBar />
       </div>
     </div>
   );
