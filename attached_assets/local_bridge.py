@@ -172,6 +172,9 @@ def master_track_and_mask(prompt="person"):
     cap.release()
     print("AI Processing Complete.")
 
+    if frame_count == 0:
+        return "No objects found matching '{}'. Try a different search term.".format(prompt)
+
     comp = fusion.GetCurrentComp()
     comp.Lock()
 
@@ -233,6 +236,9 @@ def yolo_world_mask(prompt_text="face"):
             print("Processed {} frames...".format(frame_count))
 
     print("Tracking Complete.")
+
+    if frame_count == 0:
+        return "No objects found matching '{}'. Try a different search term.".format(prompt_text)
 
     comp = fusion.GetCurrentComp()
     comp.Lock()

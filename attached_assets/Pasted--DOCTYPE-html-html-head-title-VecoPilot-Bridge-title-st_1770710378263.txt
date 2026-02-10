@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>VecoPilot Bridge</title>
+  <style>
+    body { background: #1e1e1e; color: white; font-family: sans-serif; padding: 20px; }
+    input { width: 70%; padding: 10px; border-radius: 5px; border: none; }
+    button { padding: 10px 20px; cursor: pointer; background: #007bff; color: white; border: none; border-radius: 5px; font-weight: bold; }
+    button:hover { background: #0056b3; }
+    .status { margin-top: 10px; color: #00ff00; font-size: 0.9em; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 20px; }
+    .card { background: #2d2d2d; padding: 15px; border-radius: 8px; text-align: center; }
+  </style>
+</head>
+<body>
+
+  <h2>VecoPilot Bridge 🚀</h2>
+  
+  <p>🔗 Connect to your Mac:</p>
+  <input type="text" id="ngrokUrl" placeholder="Paste your Ngrok URL here (e.g., https://xxxx.ngrok-free.app)">
+  
+  <hr>
+
+  <h3>🤖 AI Commander</h3>
+  <div style="display: flex; gap: 10px;">
+    <input type="text" id="aiPrompt" placeholder="Type here: 'face', 'car', 'remove background'...">
+    <button onclick="sendAICommand()">Run AI</button>
+  </div>
+  <p class="status" id="statusText">Ready...</p>
+
+  <hr>
+
+  <h3>⚡ Quick Tools</h3>
+  <div class="grid">
+    <div class="card">
+      <h4>Beauty Mode</h4>
+      <button onclick="sendIntent('beauty_mode')">Apply Soft Skin</button>
+    </div>
+    <div class="card">
+      <h4>Color Grade</h4>
+      <button onclick="sendIntent('apply_look', {look: 'teal_orange'})">Teal & Orange</button>
+    </div>
+    <div class="card">
+      <h4>Auto Mask</h4>
+      <button onclick="sendIntent('master_track', {prompt: 'person'})">Track Person</button>
+    </div>
+    <div class="card">
+      <h4>Glitch Effect</h4>
+      <button onclick="sendIntent('fusion_effect', {effect: 'glitch'})">Add Glitch</button>
+    </div>
+  </div>
+
+  <script>
+    // --- JAVASCRIPT: THE GLUE ---
+    
+    async function sendToMac(payload) {
+      const ngrokUrl = document.getElementById('ngrokUrl').value;
+      const status = document.getElementById('statusText');
+      
+      if (!ngrokUrl) {
+        alert("Please paste your Ngrok URL first!");
+        return;
+      }
+
+      status.innerText = "⏳ Sending to Mac...";
+      
+      try {
+        // We send the command to your Mac via the internet
+        const response = await fetch(ngrokUrl + "/execute", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        
+        const data = await response.json();
+        status.innerText = "✅ " + data.message;
+        
+      } catch (error) {
+        status.innerText = "❌ Error: Could not connect to Mac.";
+        console.error(error);
+      }
+    }
+
+    // Function for Buttons
+    function sendIntent(intentName, params = {}) {
+      const payload = { intent: intentName, ...params };
+      sendToMac(payload);
+    }
+
+    // Function for the Chat Bar
+    function sendAICommand() {
+      const promptText = document.getElementById('aiPrompt').value;
+      // We use 'yolo_world' because you are on a Mac and it's fast
+      sendToMac({ intent: "yolo_world", prompt: promptText });
+    }
+  </script>
+
+</body>
+</html>
