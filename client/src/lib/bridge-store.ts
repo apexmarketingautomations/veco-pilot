@@ -93,8 +93,16 @@ export const useBridgeStore = create<BridgeState>()(
         const { addLog, isConnected } = get();
         const payload = { intent, ...params, ...(prompt ? { prompt } : {}) };
 
+        const formatValue = (v: any): string => {
+          if (Array.isArray(v)) return `[${v.map(formatValue).join(", ")}]`;
+          if (v !== null && typeof v === "object") {
+            const inner = Object.entries(v).map(([k, val]) => `${k}: ${formatValue(val)}`).join(", ");
+            return `{${inner}}`;
+          }
+          return String(v);
+        };
         const paramsStr = Object.keys(params).length > 0
-          ? ` — ${Object.entries(params).map(([k, v]) => `${k}: ${Array.isArray(v) ? `[${v.join(", ")}]` : v}`).join(", ")}`
+          ? ` — ${Object.entries(params).map(([k, v]) => `${k}: ${formatValue(v)}`).join(", ")}`
           : "";
         addLog(`Sending: ${intent}${paramsStr}`, "info");
 
