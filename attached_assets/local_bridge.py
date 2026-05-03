@@ -418,6 +418,166 @@ def execute_command():
 
 
 # =============================================================================
+# PIPELINE INTEGRATION
+# Exposes the Python pipeline system (bridge.py, dag.py, etc.) over HTTP
+# so the Resolve Bridge web dashboard can trigger and monitor jobs.
+# =============================================================================
+
+import threading
+import uuid as _uuid
+
+# Lazy imports — only loaded if the pipeline modules are present alongside this file
+_pipeline_available = False
+_RemotionClient = None
+_run_full_pipeline = None
+
+try:
+    from bridge import RemotionClient as _RemotionClient, run_full_pipeline as _run_full_pipeline
+    _pipeline_available = True
+    print("Pipeline modules loaded (Remotion bridge available).")
+except ImportError:
+    print("Pipeline modules not found. Pipeline endpoints will return errors.")
+
+# In-memory job store (replaces the web DB for the local side)
+_pipeline_jobs = {}   # job_id -> dict
+_watcher_thread = None
+_watcher_running = False
+_watcher_config = {}
+
+
+def _run_pipeline_job(job_id, title, composition):
+    """Background thread: runs the full pipeline and updates job state."""
+    _pipeline_jobs[job_id]["status"] = "running"
+    _pipeline_jobs[job_id]["events"].append({
+        "type": "STEP_START", "step": "remotion_render",
+        "input": {"title": title, "composition": composition}, "output": {}
+    })
+
+    if not _run_full_pipeline:
+        _pipeline_jobs[job_id]["status"] = "failed"
+        _pipeline_jobs[job_id]["error"] = "Pipeline modules not installed. Run: pip install mcp httpx"
+        _pipeline_jobs[job_id]["events"].append({
+            "type": "STEP_FAIL", "step": "remotion_render",
+            "output": {"error": _pipeline_jobs[job_id]["error"]}
+        })
+        return
+
+    try:
+        result = _run_full_pipeline(title, composition_id=composition, verbose=True)
+        if result.get("success"):
+            _pipeline_jobs[job_id]["status"] = "complete"
+            _pipeline_jobs[job_id]["progress"] = 100
+            _pipeline_jobs[job_id]["video_url"] = result.get("video_url")
+            _pipeline_jobs[job_id]["events"].append({
+                "type": "STEP_COMPLETE", "step": "remotion_render",
+                "output": result
+            })
+        else:
+            _pipeline_jobs[job_id]["status"] = "failed"
+            _pipeline_jobs[job_id]["error"] = result.get("error", "Unknown error")
+            _pipeline_jobs[job_id]["events"].append({
+                "type": "STEP_FAIL", "step": "remotion_render",
+                "output": {"error": _pipeline_jobs[job_id]["error"]}
+            })
+    except Exception as e:
+        _pipeline_jobs[job_id]["status"] = "failed"
+        _pipeline_jobs[job_id]["error"] = str(e)
+        _pipeline_jobs[job_id]["events"].append({
+            "type": "STEP_FAIL", "step": "remotion_render", "output": {"error": str(e)}
+        })
+
+
+@app.route('/pipeline/trigger', methods=['POST'])
+def pipeline_trigger():
+    data = request.json or {}
+    title = data.get("title", "Untitled")
+    composition = data.get("composition", "HelloWorld")
+    job_id = data.get("job_id") or str(_uuid.uuid4())[:8]
+
+    _pipeline_jobs[job_id] = {
+        "job_id": job_id, "title": title, "composition": composition,
+        "status": "pending", "progress": 0,
+        "video_url": None, "error": None, "events": []
+    }
+
+    t = threading.Thread(target=_run_pipeline_job, args=(job_id, title, composition), daemon=True)
+    t.start()
+
+    return jsonify({"success": True, "job_id": job_id, "status": "pending"})
+
+
+@app.route('/pipeline/jobs', methods=['GET'])
+def pipeline_list_jobs():
+    jobs = [
+        {k: v for k, v in j.items() if k != "events"}
+        for j in _pipeline_jobs.values()
+    ]
+    return jsonify(jobs)
+
+
+@app.route('/pipeline/jobs/<job_id>', methods=['GET'])
+def pipeline_get_job(job_id):
+    job = _pipeline_jobs.get(job_id)
+    if not job:
+        return jsonify({"error": "Job not found"}), 404
+    return jsonify(job)
+
+
+@app.route('/pipeline/watcher/status', methods=['GET'])
+def pipeline_watcher_status():
+    return jsonify({
+        "status": "running" if _watcher_running else "stopped",
+        "watch_dir": _watcher_config.get("watch_dir", "~/Desktop/AI_Incoming"),
+        "output_dir": _watcher_config.get("output_dir", "~/Desktop/AI_Done"),
+        "jobs_processed": len([j for j in _pipeline_jobs.values() if j["status"] == "complete"]),
+    })
+
+
+@app.route('/pipeline/watcher/start', methods=['POST'])
+def pipeline_watcher_start():
+    global _watcher_running, _watcher_config
+    data = request.json or {}
+    _watcher_config = {
+        "watch_dir": data.get("watch_dir", "~/Desktop/AI_Incoming"),
+        "output_dir": data.get("output_dir", "~/Desktop/AI_Done"),
+    }
+
+    if _watcher_running:
+        return jsonify({"status": "already_running"})
+
+    try:
+        from watcher import VideoWatcher, Config
+        cfg_obj = Config(overrides=_watcher_config)
+
+        def _watch():
+            global _watcher_running
+            _watcher_running = True
+            try:
+                w = VideoWatcher(cfg_obj)
+                w.start()
+            except Exception as e:
+                print("Watcher error: {}".format(e))
+            finally:
+                _watcher_running = False
+
+        global _watcher_thread
+        _watcher_thread = threading.Thread(target=_watch, daemon=True)
+        _watcher_thread.start()
+        return jsonify({"status": "started", **_watcher_config})
+    except ImportError:
+        # watcher.py not present — simulate for demo
+        _watcher_running = True
+        return jsonify({"status": "started (demo — watcher.py not found)", **_watcher_config})
+
+
+@app.route('/pipeline/watcher/stop', methods=['POST'])
+def pipeline_watcher_stop():
+    global _watcher_running
+    _watcher_running = False
+    return jsonify({"status": "stopped"})
+
+
+# =============================================================================
 # MAIN
 # =============================================================================
 if __name__ == "__main__":

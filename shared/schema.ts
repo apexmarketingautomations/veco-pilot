@@ -32,9 +32,38 @@ export const bridgeSettings = pgTable("bridge_settings", {
   defaultContext: text("default_context").notNull().default("fusion"),
 });
 
+// Pipeline job tracking — mirrors the Python PipelineJob state
+export const pipelineJobs = pgTable("pipeline_jobs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  title: text("title").notNull(),
+  composition: text("composition").default("HelloWorld"),
+  status: text("status").notNull().default("pending"), // pending | running | complete | failed | cancelled
+  progress: integer("progress").default(0),            // 0-100
+  videoUrl: text("video_url"),
+  error: text("error"),
+  watchFolder: text("watch_folder"),
+  outputFolder: text("output_folder"),
+  createdAt: timestamp("created_at").defaultNow(),
+  completedAt: timestamp("completed_at"),
+});
+
+// Individual events emitted during a pipeline run
+export const pipelineEvents = pgTable("pipeline_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  jobId: text("job_id").notNull(),
+  type: text("type").notNull(), // STEP_START | STEP_COMPLETE | STEP_FAIL | TOOL_CALL | TOOL_RESULT | RETRY
+  step: text("step"),
+  tool: text("tool"),
+  input: text("input").default("{}"),
+  output: text("output").default("{}"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
 export const insertScriptSchema = createInsertSchema(scripts).omit({ id: true });
 export const insertCommandHistorySchema = createInsertSchema(commandHistory).omit({ id: true, createdAt: true });
 export const insertBridgeSettingsSchema = createInsertSchema(bridgeSettings).omit({ id: true });
+export const insertPipelineJobSchema = createInsertSchema(pipelineJobs).omit({ id: true, createdAt: true, completedAt: true });
+export const insertPipelineEventSchema = createInsertSchema(pipelineEvents).omit({ id: true, createdAt: true });
 
 export type InsertScript = z.infer<typeof insertScriptSchema>;
 export type Script = typeof scripts.$inferSelect;
@@ -44,3 +73,9 @@ export type CommandHistory = typeof commandHistory.$inferSelect;
 
 export type InsertBridgeSettings = z.infer<typeof insertBridgeSettingsSchema>;
 export type BridgeSettings = typeof bridgeSettings.$inferSelect;
+
+export type InsertPipelineJob = z.infer<typeof insertPipelineJobSchema>;
+export type PipelineJob = typeof pipelineJobs.$inferSelect;
+
+export type InsertPipelineEvent = z.infer<typeof insertPipelineEventSchema>;
+export type PipelineEvent = typeof pipelineEvents.$inferSelect;

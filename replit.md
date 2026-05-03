@@ -6,7 +6,17 @@ Resolve Bridge is an AI Copilot web interface for DaVinci Resolve. It provides a
 
 The project follows a full-stack TypeScript architecture with a React frontend, Express backend, and PostgreSQL database.
 
-## Recent Changes (Feb 10 2026)
+## Recent Changes (May 3 2026)
+- Added full AI Pipeline system integrated from Python pipeline modules
+- New `pipeline_jobs` and `pipeline_events` DB tables for job tracking
+- New `/pipeline` page with Remotion render trigger, file watcher control, job queue, and event log
+- Top-level nav tabs: Scripts (dashboard) ↔ Pipeline page
+- New API routes: `/api/pipeline/jobs`, `/api/pipeline/trigger`, `/api/pipeline/watcher/*`, `/api/pipeline/sync/:id`
+- Extended `local_bridge.py` with pipeline endpoints: `/pipeline/trigger`, `/pipeline/jobs`, `/pipeline/watcher/*`
+- Pipeline runs in background thread on local machine; web app polls for status updates
+- Pipeline flow: Remotion render → AI watcher → Claude Vision frame analysis → color grade → Resolve import
+
+## Previous Changes (Feb 10 2026)
 - Converted from mockup to full-stack application
 - Created PostgreSQL database with tables: scripts, command_history, bridge_settings
 - Implemented server/db.ts, server/storage.ts (DatabaseStorage), server/seed.ts
@@ -53,6 +63,8 @@ Preferred communication style: Simple, everyday language.
   - `scripts` — Stores automation script definitions (name, intent, category, context, params, icon, color, favorite status, sort order)
   - `command_history` — Logs executed commands with intent, params, status, and timestamps
   - `bridge_settings` — Stores bridge URL and default context (singleton row)
+  - `pipeline_jobs` — Tracks AI pipeline render jobs (title, composition, status, progress, videoUrl, error)
+  - `pipeline_events` — Per-job event log mirroring the Python DAG event system (type, step, tool, input, output)
 - **Migrations**: Managed via `drizzle-kit push` (schema push approach, not migration files)
 - **Session storage**: `connect-pg-simple` is available as a dependency for PostgreSQL-backed sessions
 

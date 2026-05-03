@@ -2,7 +2,9 @@ import {
   type Script, type InsertScript,
   type CommandHistory, type InsertCommandHistory,
   type BridgeSettings, type InsertBridgeSettings,
-  scripts, commandHistory, bridgeSettings
+  type PipelineJob, type InsertPipelineJob,
+  type PipelineEvent, type InsertPipelineEvent,
+  scripts, commandHistory, bridgeSettings, pipelineJobs, pipelineEvents
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, ilike, or } from "drizzle-orm";
@@ -23,6 +25,14 @@ export interface IStorage {
 
   getBridgeSettings(): Promise<BridgeSettings>;
   updateBridgeSettings(settings: InsertBridgeSettings): Promise<BridgeSettings>;
+
+  getPipelineJobs(limit?: number): Promise<PipelineJob[]>;
+  getPipelineJob(id: string): Promise<PipelineJob | undefined>;
+  createPipelineJob(job: InsertPipelineJob): Promise<PipelineJob>;
+  updatePipelineJob(id: string, data: Partial<InsertPipelineJob>): Promise<PipelineJob | undefined>;
+  getPipelineEvents(jobId: string): Promise<PipelineEvent[]>;
+  createPipelineEvent(event: InsertPipelineEvent): Promise<PipelineEvent>;
+  clearPipelineJobs(): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -96,6 +106,43 @@ export class DatabaseStorage implements IStorage {
       return created;
     }
     return updated;
+  }
+
+  // --- PIPELINE JOBS ---
+
+  async getPipelineJobs(limit = 50): Promise<PipelineJob[]> {
+    return db.select().from(pipelineJobs).orderBy(desc(pipelineJobs.createdAt)).limit(limit);
+  }
+
+  async getPipelineJob(id: string): Promise<PipelineJob | undefined> {
+    const [job] = await db.select().from(pipelineJobs).where(eq(pipelineJobs.id, id));
+    return job;
+  }
+
+  async createPipelineJob(job: InsertPipelineJob): Promise<PipelineJob> {
+    const [created] = await db.insert(pipelineJobs).values(job).returning();
+    return created;
+  }
+
+  async updatePipelineJob(id: string, data: Partial<InsertPipelineJob>): Promise<PipelineJob | undefined> {
+    const [updated] = await db.update(pipelineJobs).set(data).where(eq(pipelineJobs.id, id)).returning();
+    return updated;
+  }
+
+  async getPipelineEvents(jobId: string): Promise<PipelineEvent[]> {
+    return db.select().from(pipelineEvents)
+      .where(eq(pipelineEvents.jobId, jobId))
+      .orderBy(pipelineEvents.createdAt);
+  }
+
+  async createPipelineEvent(event: InsertPipelineEvent): Promise<PipelineEvent> {
+    const [created] = await db.insert(pipelineEvents).values(event).returning();
+    return created;
+  }
+
+  async clearPipelineJobs(): Promise<void> {
+    await db.delete(pipelineEvents);
+    await db.delete(pipelineJobs);
   }
 }
 

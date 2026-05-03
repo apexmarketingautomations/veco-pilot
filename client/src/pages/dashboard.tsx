@@ -4,19 +4,23 @@ import { ConsoleOutput } from "@/components/dashboard/console-output";
 import { MagicBar } from "@/components/dashboard/magic-bar";
 import { ScriptLibrary } from "@/components/dashboard/script-library";
 import { useBridgeStore } from "@/lib/bridge-store";
+import { useLocation } from "wouter";
 import { 
   Layers, 
   Palette, 
   Scissors, 
   Music,
   Settings,
-  Menu
+  Menu,
+  GitBranch,
+  LayoutDashboard,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 
 export default function Dashboard() {
   const { context, setContext } = useBridgeStore();
+  const [, navigate] = useLocation();
 
   const contexts = [
     { id: "fusion", label: "Fusion", icon: Layers },
@@ -26,7 +30,7 @@ export default function Dashboard() {
   ] as const;
 
   return (
-    <div className="flex h-screen bg-background text-foreground overflow-hidden">
+    <div className="flex h-full bg-background text-foreground overflow-hidden">
       {/* Sidebar - Desktop */}
       <div className="hidden md:block w-64 h-full shrink-0">
         <ScriptLibrary />
@@ -56,12 +60,32 @@ export default function Dashboard() {
               </div>
               <h1 className="font-bold tracking-tight hidden sm:block">Resolve Bridge</h1>
             </div>
+
+            {/* Page nav */}
+            <div className="flex items-center gap-1 ml-2">
+              <button
+                data-testid="nav-dashboard"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-background shadow-sm ring-1 ring-border text-foreground"
+              >
+                <LayoutDashboard className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Scripts</span>
+              </button>
+              <button
+                data-testid="nav-pipeline"
+                onClick={() => navigate("/pipeline")}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-background/50 transition-all"
+              >
+                <GitBranch className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Pipeline</span>
+              </button>
+            </div>
           </div>
 
           <div className="flex items-center gap-2 bg-muted/50 p-1 rounded-lg border border-border">
             {contexts.map((ctx) => (
               <button
                 key={ctx.id}
+                data-testid={`context-${ctx.id}`}
                 onClick={() => setContext(ctx.id)}
                 className={`
                   flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium transition-all
