@@ -928,5 +928,164 @@ Rules:
     });
   });
 
+  // ── HIGGSFIELD AI REEL PIPELINE ────────────────────────────────────────────
+
+  async function higgsCall(token: string, toolName: string, args: Record<string, any> = {}): Promise<any> {
+    const mcpUrl = process.env.HIGGSFIELD_MCP_URL || "https://mcp.higgsfield.ai/mcp";
+    const payload = {
+      jsonrpc: "2.0",
+      id: Date.now(),
+      method: "tools/call",
+      params: { name: toolName, arguments: args },
+    };
+    const resp = await fetch(mcpUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    if (!resp.ok) throw new Error(`Higgsfield HTTP ${resp.status}: ${await resp.text().then(t => t.slice(0, 200))}`);
+    const data = await resp.json() as any;
+    if (data.error) throw new Error(JSON.stringify(data.error));
+    return data.result ?? data;
+  }
+
+  function extractUrls(raw: any): string[] {
+    const text = typeof raw === "string" ? raw : JSON.stringify(raw);
+    const matches = text.match(/https:\/\/[^\s'"<>]+\.(?:jpg|jpeg|png|webp|mp4|mov)/gi) ?? [];
+    return [...new Set(matches)];
+  }
+
+  function extractIds(raw: any): string[] {
+    const text = typeof raw === "string" ? raw : JSON.stringify(raw);
+    return text.match(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi) ?? [];
+  }
+
+  async function pollUrls(
+    token: string,
+    type: "image" | "video",
+    expected: number,
+    baseline: Set<string>,
+    timeout = 300,
+    interval = 8,
+    onProgress?: (msg: string) => void,
+  ): Promise<string[]> {
+    const deadline = Date.now() + timeout * 1000;
+    while (Date.now() < deadline) {
+      const raw = await higgsCall(token, "show_generations", { size: 32, type });
+      const all = extractUrls(raw);
+      const fresh = all.filter(u => !baseline.has(u));
+      if (fresh.length >= expected) return fresh.slice(0, expected);
+      const left = Math.round((deadline - Date.now()) / 1000);
+      onProgress?.(`Waiting for generation… ${fresh.length}/${expected} ready, ${left}s left`);
+      await new Promise(r => setTimeout(r, interval * 1000));
+    }
+    throw new Error(`Generation did not complete within ${timeout}s`);
+  }
+
+  app.get("/api/higgsfield/status", async (_req, res) => {
+    const token = process.env.HIGGSFIELD_TOKEN;
+    if (!token) return res.json({ configured: false });
+    try {
+      const bal = await higgsCall(token, "balance");
+      const text = typeof bal === "string" ? bal : JSON.stringify(bal);
+      const match = text.match(/[\d,]+\s*credit/i);
+      res.json({ configured: true, balance: match ? match[0] : "Credits OK" });
+    } catch {
+      res.json({ configured: true, balance: null });
+    }
+  });
+
+  app.post("/api/higgsfield/reel", async (req, res) => {
+    const token = process.env.HIGGSFIELD_TOKEN;
+    if (!token) return res.status(400).json({ error: "HIGGSFIELD_TOKEN not set. Add it in Secrets." });
+
+    const { brief = {} } = req.body as { brief: Record<string, string> };
+    const character = brief.character || "Real woman late 20s. Long thick curly dark brown hair loosely down, natural volume. Light brown skin, curvy fuller figure. Minimal or no makeup.";
+
+    const SOUL_PROMPT = `${character} Relaxed natural expression — slightly tired, not performing. Oversized casual top. Neutral background. Soft directional light. Close portrait, 9:16 vertical.`;
+    const NB2_PROMPT = `Hyper-realistic iPhone selfie caught in a real private moment. ${character} Late Friday night, alone in bedroom. Oversized t-shirt, no makeup, natural tired eyes. Holding phone slightly above eye level. One warm lamp in background. Real bedroom visible behind her. Wide angle phone lens with mild barrel distortion. No beauty filter. Shot on iPhone 15 Pro. Ultra-detailed: real skin pores, individual hair curls. 9:16 vertical. Photorealistic.`;
+    const SEEDANCE_PROMPT = `Quiet natural breathing, chest barely rising. Micro hand-shift like arm getting tired holding phone. One slow involuntary blink. Tiny head micro-tilt to one side. Slight camera drift. Not performing. Not reacting. Just existing in a quiet room alone at night. Late night stillness. Duration: 9 seconds. 9:16.`;
+
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+
+    const send = (ev: Record<string, any>) => {
+      if (!res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`);
+    };
+
+    try {
+      // ── Step 1: Soul 2.0 ──────────────────────────────────────────────────
+      send({ type: "soul_start", step: "soul" });
+      const preSoul = new Set(extractUrls((await higgsCall(token, "show_generations", { size: 32, type: "image" }))));
+      await higgsCall(token, "generate_image", { params: { model: "soul_2_0", prompt: SOUL_PROMPT, aspect_ratio: "9:16", count: 1 } });
+      const soulUrls = await pollUrls(token, "image", 1, preSoul, 180, 8,
+        msg => send({ type: "soul_start", message: msg }));
+      const soulUrl = soulUrls[0];
+
+      // Try to upload soul ref for character transfer
+      let soulMediaRef: string = soulUrl;
+      try {
+        const up = await higgsCall(token, "media_upload", { file_path: soulUrl });
+        const ids = extractIds(up);
+        if (ids.length) soulMediaRef = ids[0];
+      } catch { /* use URL fallback */ }
+
+      send({ type: "soul_done", step: "soul", urls: [soulUrl], message: "Soul reference ready" });
+
+      // ── Step 2: NanoBanana 2 ──────────────────────────────────────────────
+      send({ type: "nb2_start", step: "nb2" });
+      const preNb2 = new Set(extractUrls((await higgsCall(token, "show_generations", { size: 32, type: "image" }))));
+      await higgsCall(token, "generate_image", { params: { model: "nano_banana_2", prompt: NB2_PROMPT, aspect_ratio: "9:16", count: 4, medias: [soulMediaRef] } });
+      const nb2Urls = await pollUrls(token, "image", 4, preNb2, 300, 8,
+        msg => send({ type: "nb2_progress", message: msg }));
+      send({ type: "nb2_done", step: "nb2", urls: nb2Urls });
+
+      // ── Step 3: Claude Vision selection ───────────────────────────────────
+      send({ type: "vision_start", step: "vision" });
+      let selectedIdx = 0;
+      try {
+        const content: any[] = [];
+        for (let i = 0; i < Math.min(nb2Urls.length, 4); i++) {
+          content.push({ type: "image", source: { type: "url", url: nb2Urls[i] } });
+          content.push({ type: "text", text: `Image ${i + 1}` });
+        }
+        content.push({ type: "text", text: "Pick the single most authentic-looking late-night phone selfie. Reply with ONLY the image number (1, 2, 3, or 4)." });
+        const msg = await anthropic.messages.create({
+          model: "claude-opus-4-5",
+          max_tokens: 16,
+          messages: [{ role: "user", content }],
+        });
+        const pick = parseInt((msg.content[0] as any).text?.trim() ?? "1", 10);
+        if (pick >= 1 && pick <= nb2Urls.length) selectedIdx = pick - 1;
+      } catch { /* fallback to index 0 */ }
+      send({ type: "vision_done", step: "vision", selected: selectedIdx });
+
+      // ── Step 4: Seedance 2.0 animation ────────────────────────────────────
+      send({ type: "animate_start", step: "seedance" });
+      let bestMediaRef = nb2Urls[selectedIdx];
+      try {
+        const up2 = await higgsCall(token, "media_upload", { file_path: nb2Urls[selectedIdx] });
+        const ids2 = extractIds(up2);
+        if (ids2.length) bestMediaRef = ids2[0];
+      } catch { /* use URL fallback */ }
+
+      const preVideo = new Set(extractUrls((await higgsCall(token, "show_generations", { size: 32, type: "video" }))));
+      await higgsCall(token, "generate_video", { params: { model: "seedance_2_0", prompt: SEEDANCE_PROMPT, aspect_ratio: "9:16", duration: 9, count: 1, medias: [bestMediaRef] } });
+      const videoUrls = await pollUrls(token, "video", 1, preVideo, 600, 10,
+        msg => send({ type: "animate_progress", message: msg }));
+      send({ type: "animate_done", step: "seedance", message: "Video generated" });
+
+      // ── Step 5: Done ──────────────────────────────────────────────────────
+      send({ type: "download_start", step: "final" });
+      send({ type: "download_done", step: "final", video_url: videoUrls[0] });
+
+    } catch (err: any) {
+      send({ type: "error", error: err.message });
+    } finally {
+      if (!res.writableEnded) res.end();
+    }
+  });
+
   return httpServer;
 }

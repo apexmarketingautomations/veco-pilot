@@ -13,6 +13,7 @@ import {
   UserRound,
   Github,
   FlaskConical,
+  Film,
 } from "lucide-react";
 
 function PulseDot({ status }: { status: "online" | "degraded" | "offline" }) {
@@ -42,6 +43,7 @@ const navItems = [
   { path: "/", label: "Live Control", icon: LayoutDashboard, testId: "nav-live-control" },
   { path: "/pipeline", label: "Pipeline Studio", icon: GitBranch, testId: "nav-pipeline-studio" },
   { path: "/face-swap", label: "Face Swap", icon: UserRound, testId: "nav-face-swap" },
+  { path: "/higgsfield", label: "Higgsfield", icon: Film, testId: "nav-higgsfield" },
   { path: "/resolve-ops", label: "Resolve Ops", icon: Cpu, testId: "nav-resolve-ops" },
   { path: "/skills", label: "GitHub Skills", icon: Github, testId: "nav-github-skills" },
   { path: "/analytics", label: "Analytics", icon: Activity, testId: "nav-analytics" },
