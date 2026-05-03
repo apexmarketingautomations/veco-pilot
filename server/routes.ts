@@ -192,6 +192,29 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/bridge/ping", async (_req, res) => {
+    const settings = await storage.getBridgeSettings();
+    const bridgeUrl = settings.bridgeUrl;
+
+    if (!bridgeUrl) {
+      return res.json({ status: "offline", latency: null, message: "No bridge URL configured" });
+    }
+
+    const start = Date.now();
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    try {
+      await fetch(`${bridgeUrl}/health`, { signal: controller.signal });
+      const latency = Date.now() - start;
+      const status = latency >= 500 ? "degraded" : "online";
+      res.json({ status, latency });
+    } catch {
+      res.json({ status: "offline", latency: null, message: `Cannot reach ${bridgeUrl}` });
+    } finally {
+      clearTimeout(timeout);
+    }
+  });
+
   // --- PIPELINE JOBS ---
 
   app.get("/api/pipeline/jobs", async (req, res) => {

@@ -21,8 +21,14 @@ function PulseDot({ status }: { status: "online" | "degraded" | "offline" }) {
   );
 }
 
+interface PingResult {
+  status: "online" | "degraded" | "offline";
+  latency: number | null;
+  message?: string;
+}
+
 export function TopBar() {
-  const { isConnected, bridgeUrl } = useBridgeStore();
+  const { isConnected } = useBridgeStore();
 
   const { data: jobs = [] } = useQuery<PipelineJob[]>({
     queryKey: ["/api/pipeline/jobs"],
@@ -30,11 +36,35 @@ export function TopBar() {
     refetchInterval: 5000,
   });
 
+  const { data: ping } = useQuery<PingResult>({
+    queryKey: ["/api/bridge/ping"],
+    queryFn: () => fetch("/api/bridge/ping").then((r) => r.json()),
+    refetchInterval: 5000,
+    enabled: isConnected,
+  });
+
   const activeJobs = jobs.filter(
     (j) => j.status === "running" || j.status === "pending"
   ).length;
 
   const resolveStatus = isConnected ? "online" : "offline";
+
+  const latencyStatus: "online" | "degraded" | "offline" =
+    !isConnected ? "offline" : (ping?.status ?? "offline");
+
+  const latencyLabel =
+    !isConnected
+      ? "Not connected"
+      : ping?.latency != null
+      ? `${ping.latency}ms`
+      : "—";
+
+  const latencyColor =
+    latencyStatus === "online"
+      ? "#22C55E"
+      : latencyStatus === "degraded"
+      ? "#EAB308"
+      : "rgba(255,255,255,0.35)";
 
   return (
     <header
@@ -133,12 +163,19 @@ export function TopBar() {
         />
 
         <div className="flex items-center gap-2" data-testid="status-latency">
-          <PulseDot status={isConnected ? "online" : "offline"} />
+          <PulseDot status={latencyStatus} />
           <span
             className="text-xs font-mono"
-            style={{ color: "rgba(255,255,255,0.40)" }}
+            style={{ color: "rgba(255,255,255,0.55)" }}
           >
-            {isConnected ? bridgeUrl?.replace("https://", "").substring(0, 22) + "…" : "Not connected"}
+            Latency
+          </span>
+          <span
+            className="text-xs font-mono"
+            style={{ color: latencyColor }}
+            data-testid="text-latency-value"
+          >
+            {latencyLabel}
           </span>
         </div>
       </div>
