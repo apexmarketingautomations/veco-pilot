@@ -59,21 +59,45 @@ function GlassCard({
 }
 
 function LiveCommandBar() {
-  const { executeCommand, isConnected } = useBridgeStore();
+  const { executeCommand, isConnected, context } = useBridgeStore();
   const [query, setQuery] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
+  const [aiPhase, setAiPhase] = useState<"idle" | "thinking" | "executing">("idle");
+  const [lastExplanation, setLastExplanation] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!query.trim()) return;
     setIsProcessing(true);
+    setLastExplanation(null);
+
     try {
-      await executeCommand("yolo_world", {}, query);
+      // Step 1 — ask Claude to interpret the prompt
+      setAiPhase("thinking");
+      const aiRes = await fetch("/api/ai/magic-bar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: query, context }),
+      });
+      const { intent, params, explanation } = await aiRes.json();
+      setLastExplanation(explanation ?? null);
+
+      // Step 2 — execute the resolved intent on the bridge
+      setAiPhase("executing");
+      await executeCommand(intent, params, query);
       setQuery("");
     } finally {
       setIsProcessing(false);
+      setAiPhase("idle");
     }
   };
+
+  const phaseLabel =
+    aiPhase === "thinking" ? "Claude is thinking…"
+    : aiPhase === "executing" ? "Sending to Resolve…"
+    : isConnected
+      ? "Describe what you want Resolve to do in plain English"
+      : "Connect bridge first…";
 
   return (
     <GlassCard accent>
@@ -86,16 +110,28 @@ function LiveCommandBar() {
           >
             Live Command
           </span>
+          <span
+            className="ml-auto text-[10px] font-mono px-1.5 py-0.5 rounded"
+            style={{
+              backgroundColor: "rgba(79,140,255,0.10)",
+              border: "1px solid rgba(79,140,255,0.20)",
+              color: "#6AA6FF",
+            }}
+          >
+            Claude AI
+          </span>
         </div>
         <form onSubmit={handleSubmit}>
           <div
             className="flex items-center gap-3 rounded-xl px-4 py-3 transition-all"
             style={{
               backgroundColor: "rgba(11,15,23,0.8)",
-              border: "1px solid rgba(79,140,255,0.2)",
+              border: `1px solid ${aiPhase === "thinking" ? "rgba(168,85,247,0.4)" : aiPhase === "executing" ? "rgba(34,197,94,0.3)" : "rgba(79,140,255,0.2)"}`,
+              boxShadow: aiPhase !== "idle" ? "0 0 16px rgba(79,140,255,0.10)" : "none",
+              transition: "border-color 0.3s, box-shadow 0.3s",
             }}
           >
-            <div style={{ color: "#4F8CFF" }}>
+            <div style={{ color: aiPhase === "thinking" ? "#A855F7" : aiPhase === "executing" ? "#22C55E" : "#4F8CFF" }}>
               {isProcessing ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
@@ -106,11 +142,7 @@ function LiveCommandBar() {
               data-testid="input-magic-bar"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={
-                isConnected
-                  ? "Enter intent → EXECUTE (e.g. 'face', 'grade warm', 'cut silence')"
-                  : "Connect bridge first…"
-              }
+              placeholder={phaseLabel}
               disabled={isProcessing || !isConnected}
               className="flex-1 bg-transparent text-sm outline-none"
               style={{
@@ -132,12 +164,16 @@ function LiveCommandBar() {
             </button>
           </div>
         </form>
-        <p
-          className="text-[11px] mt-2"
-          style={{ color: "rgba(255,255,255,0.28)" }}
-        >
-          Natural language commands are routed through the AI pipeline to Resolve
-        </p>
+
+        {lastExplanation ? (
+          <p className="text-[11px] mt-2" style={{ color: "#6AA6FF" }}>
+            ✦ {lastExplanation}
+          </p>
+        ) : (
+          <p className="text-[11px] mt-2" style={{ color: "rgba(255,255,255,0.28)" }}>
+            Claude maps your words to a Resolve command — e.g. "blur the face", "go cinematic", "switch to color page"
+          </p>
+        )}
       </div>
     </GlassCard>
   );

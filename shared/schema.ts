@@ -95,3 +95,5 @@ export type PipelineEvent = typeof pipelineEvents.$inferSelect;
 
 export type InsertFaceSwapJob = z.infer<typeof insertFaceSwapJobSchema>;
 export type FaceSwapJob = typeof faceSwapJobs.$inferSelect;
+
+export * from "./models/chat";

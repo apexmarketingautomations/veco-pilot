@@ -6,7 +6,16 @@ Resolve Bridge is an AI Copilot web interface for DaVinci Resolve. It provides a
 
 The project follows a full-stack TypeScript architecture with a React frontend, Express backend, and PostgreSQL database.
 
-## Recent Changes (May 3 2026)
+## Recent Changes (May 3 2026 — latest)
+- Wired up Magic Bar AI backend via Anthropic (Claude Haiku):
+  - New `POST /api/ai/magic-bar` route in `server/routes.ts` — takes free-text prompt + active context, returns structured `{ intent, params, explanation }` via Claude Haiku (no API key needed, uses Replit AI Integrations billed to credits)
+  - Claude system prompt maps natural language to all supported Resolve intents (mask_blur, beauty_mode, apply_look, switch_page, render, etc.)
+  - Graceful fallback to `yolo_world` if Claude is unavailable
+  - LiveCommandBar in `dashboard.tsx` now two-phase: "thinking" (purple border) → "executing" (green border); shows Claude's explanation below the input after each command
+  - "Claude AI" badge visible on the Live Command card
+  - Anthropic SDK installed via `@anthropic-ai/sdk`, integration scaffolding in `server/replit_integrations/`
+
+## Previous Changes (May 3 2026)
 - Fixed all nav/page oversights from the Apex UI overhaul:
   - GitHub Skills nav entry restored to sidebar (was dropped during UI rebuild)
   - Analytics page now live: real command history stats, success rate, most-used scripts bar chart, recent activity feed

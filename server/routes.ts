@@ -5,6 +5,12 @@ import { insertScriptSchema, insertCommandHistorySchema, insertBridgeSettingsSch
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
+import Anthropic from "@anthropic-ai/sdk";
+
+const anthropic = new Anthropic({
+  apiKey: process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY,
+  baseURL: process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL,
+});
 
 const GITHUB_REPO = process.env.STITCH_REPO || "starkidzz8719/stitch-skills";
 const GITHUB_SECRET = process.env.STITCH_CALLBACK_SECRET || "";
@@ -167,6 +173,68 @@ export async function registerRoutes(
       });
 
       res.status(502).json({ status: "error", message });
+    }
+  });
+
+  // --- AI MAGIC BAR ---
+  // Takes natural language and uses Claude to map it to a Resolve intent + params
+  app.post("/api/ai/magic-bar", async (req, res) => {
+    const { prompt, context = "fusion" } = req.body;
+    if (!prompt?.trim()) {
+      return res.status(400).json({ error: "prompt is required" });
+    }
+
+    const SYSTEM = `You are the AI engine for "Resolve Bridge", a DaVinci Resolve automation tool.
+Your job is to translate a user's natural language prompt into a single structured JSON command that the bridge can execute.
+
+Available intents and their params:
+- mask_blur          { shape: "Circle" | "Rectangle" }            — adds a mask + blur node in Fusion
+- tracker            {}                                            — adds a tracker node in Fusion
+- master_track       { prompt: string }                           — YOLO v8 mask for a named object (e.g. "person", "face")
+- yolo_world         { prompt: string }                           — open-vocabulary YOLO-World mask (any object)
+- beauty_mode        {}                                           — ColorCorrector + SoftGlow pipeline
+- fusion_effect      { effect: "glitch" | "saber_glow" | "3d_text" }
+- apply_look         { look: "teal_orange" | "skin_fix" | "cinematic" | "white_balance" }
+- edit_action        { action: "smart_cut" | "captions" }
+- audio_action       { action: "isolate" | "de_esser" }
+- switch_page        { page: "color" | "edit" | "fusion" | "deliver" | "fairlight" }
+- go_to_start        {}
+- go_to_end          {}
+- render_current_timeline {}
+- get_project_info   {}
+
+Current Resolve context: ${context}
+
+Rules:
+1. Return ONLY valid JSON — no markdown, no explanation, nothing else.
+2. Pick the single most appropriate intent from the list above.
+3. If nothing matches, use yolo_world with prompt set to the user's text.
+4. JSON shape: { "intent": string, "params": object, "explanation": string }
+   explanation is a one-sentence human-readable summary of what you chose and why.`;
+
+    try {
+      const message = await anthropic.messages.create({
+        model: "claude-haiku-4-5",
+        max_tokens: 256,
+        messages: [{ role: "user", content: prompt }],
+        system: SYSTEM,
+      });
+
+      const raw = message.content[0]?.type === "text" ? message.content[0].text.trim() : "";
+
+      let parsed: { intent: string; params: Record<string, any>; explanation: string };
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        // Fallback: treat as yolo_world prompt
+        parsed = { intent: "yolo_world", params: { prompt }, explanation: "Falling back to YOLO-World open-vocabulary search." };
+      }
+
+      res.json({ intent: parsed.intent, params: parsed.params ?? {}, explanation: parsed.explanation ?? "" });
+    } catch (err: any) {
+      console.error("[magic-bar] Claude error:", err.message);
+      // Graceful fallback — still works without AI
+      res.json({ intent: "yolo_world", params: { prompt }, explanation: "AI unavailable, using YOLO-World fallback." });
     }
   });
 
