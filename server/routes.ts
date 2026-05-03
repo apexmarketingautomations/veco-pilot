@@ -940,13 +940,47 @@ Rules:
     };
     const resp = await fetch(mcpUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+      headers: {
+        "Content-Type": "application/json",
+        // Higgsfield MCP requires both content types declared — it streams back SSE events
+        "Accept": "application/json, text/event-stream",
+        "Authorization": `Bearer ${token}`,
+      },
       body: JSON.stringify(payload),
     });
-    if (!resp.ok) throw new Error(`Higgsfield HTTP ${resp.status}: ${await resp.text().then(t => t.slice(0, 200))}`);
-    const data = await resp.json() as any;
-    if (data.error) throw new Error(JSON.stringify(data.error));
-    return data.result ?? data;
+    const rawText = await resp.text();
+    console.log(`[Higgsfield] ${toolName} → HTTP ${resp.status}: ${rawText.slice(0, 400)}`);
+    if (!resp.ok) throw new Error(`Higgsfield HTTP ${resp.status}: ${rawText.slice(0, 400)}`);
+
+    // The response may be plain JSON or SSE lines ("data: {...}\n\n")
+    // Try plain JSON first, then walk SSE lines
+    let parsed: any = null;
+    const trimmed = rawText.trim();
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+      try { parsed = JSON.parse(trimmed); } catch { /* fall through to SSE */ }
+    }
+    if (!parsed) {
+      // Parse SSE: find the last "data: {...}" line that contains a JSON-RPC result
+      for (const line of trimmed.split("\n").reverse()) {
+        const m = line.match(/^data:\s*(\{.*\})\s*$/);
+        if (m) {
+          try { parsed = JSON.parse(m[1]); break; } catch { continue; }
+        }
+      }
+    }
+    if (!parsed) throw new Error(`Unparseable response: ${rawText.slice(0, 200)}`);
+    if (parsed.error) throw new Error(`API error: ${JSON.stringify(parsed.error)}`);
+
+    // MCP result wraps content in result.content[] array of text blocks
+    const result = parsed.result ?? parsed;
+    if (result?.content && Array.isArray(result.content)) {
+      const text = result.content
+        .filter((b: any) => b.type === "text" && b.text)
+        .map((b: any) => b.text)
+        .join("\n");
+      return text || result;
+    }
+    return result;
   }
 
   function extractUrls(raw: any): string[] {
@@ -996,10 +1030,11 @@ Rules:
   });
 
   app.post("/api/higgsfield/reel", async (req, res) => {
-    const token = process.env.HIGGSFIELD_TOKEN;
-    if (!token) return res.status(400).json({ error: "HIGGSFIELD_TOKEN not set. Add it in Secrets." });
+    // Accept session token from request body (overrides env secret — for short-lived JWTs)
+    const token = req.body?.sessionToken?.trim() || process.env.HIGGSFIELD_TOKEN;
+    if (!token) return res.status(400).json({ error: "No Higgsfield token. Paste your session token or set HIGGSFIELD_TOKEN in Secrets." });
 
-    const { brief = {} } = req.body as { brief: Record<string, string> };
+    const { brief = {} } = req.body as { brief: Record<string, string>; sessionToken?: string };
     const character = brief.character || "Real woman late 20s. Long thick curly dark brown hair loosely down, natural volume. Light brown skin, curvy fuller figure. Minimal or no makeup.";
 
     const SOUL_PROMPT = `${character} Relaxed natural expression — slightly tired, not performing. Oversized casual top. Neutral background. Soft directional light. Close portrait, 9:16 vertical.`;

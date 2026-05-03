@@ -141,6 +141,7 @@ function ImageGrid({ images, selectedIdx }: { images: GeneratedImage[]; selected
 
 export default function HiggsFieldPage() {
   const [brief, setBrief] = useState(DEFAULT_BRIEF);
+  const [sessionToken, setSessionToken] = useState("");
   const [briefOpen, setBriefOpen] = useState(true);
   const [running, setRunning] = useState(false);
   const [steps, setSteps] = useState<ReelStep[]>(INITIAL_STEPS);
@@ -190,7 +191,7 @@ export default function HiggsFieldPage() {
       const res = await fetch("/api/higgsfield/reel", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ brief }),
+        body: JSON.stringify({ brief, sessionToken: sessionToken.trim() || undefined }),
         signal: abortRef.current.signal,
       });
 
@@ -396,27 +397,55 @@ export default function HiggsFieldPage() {
             </div>
           </GlassCard>
 
-          {/* Generate button */}
-          {!hasToken && (
-            <div className="text-xs text-center py-2 px-3 rounded-lg"
-              style={{ background: "rgba(239,68,68,0.08)", color: "#EF4444", border: "1px solid rgba(239,68,68,0.2)" }}>
-              Set HIGGSFIELD_TOKEN in Secrets to enable generation.
+          {/* Session token input — short-lived JWT pasted fresh each session */}
+          <GlassCard>
+            <div className="px-3 py-2.5 space-y-1.5">
+              <label className="block text-[10px] font-semibold uppercase tracking-wider"
+                style={{ color: "rgba(255,255,255,0.35)" }}>
+                Session Token <span style={{ color: "rgba(255,255,255,0.2)", fontWeight: 400 }}>(paste fresh JWT each session)</span>
+              </label>
+              <input
+                type="password"
+                value={sessionToken}
+                onChange={e => setSessionToken(e.target.value)}
+                disabled={running}
+                placeholder="eyJhbGci… (grab from Network tab on higgsfield.ai)"
+                className="w-full text-xs rounded-lg px-2.5 py-2 outline-none font-mono"
+                style={{
+                  background: sessionToken ? "rgba(34,197,94,0.06)" : "rgba(255,255,255,0.04)",
+                  border: sessionToken ? "1px solid rgba(34,197,94,0.3)" : "1px solid rgba(255,255,255,0.1)",
+                  color: "rgba(255,255,255,0.7)",
+                }}
+                data-testid="input-session-token"
+              />
+              {!hasToken && !sessionToken && (
+                <p className="text-[10px]" style={{ color: "#EF4444" }}>
+                  No saved token — paste one above to generate.
+                </p>
+              )}
+              {sessionToken && (
+                <p className="text-[10px]" style={{ color: "#22C55E" }}>
+                  ✓ Session token ready — expires in ~5 min, paste fresh before each run.
+                </p>
+              )}
             </div>
-          )}
+          </GlassCard>
+
+          {/* Generate button */}
           <button
             onClick={running ? stopPipeline : runPipeline}
-            disabled={!hasToken}
+            disabled={!hasToken && !sessionToken}
             data-testid="button-generate-reel"
             className="w-full flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-semibold transition-all"
             style={{
               background: running
                 ? "rgba(239,68,68,0.15)"
-                : hasToken
+                : (hasToken || sessionToken)
                 ? "linear-gradient(135deg, rgba(168,85,247,0.8), rgba(79,140,255,0.8))"
                 : "rgba(255,255,255,0.05)",
-              color: running ? "#EF4444" : hasToken ? "#fff" : "rgba(255,255,255,0.3)",
+              color: running ? "#EF4444" : (hasToken || sessionToken) ? "#fff" : "rgba(255,255,255,0.3)",
               border: running ? "1px solid rgba(239,68,68,0.3)" : "none",
-              cursor: hasToken ? "pointer" : "not-allowed",
+              cursor: (hasToken || sessionToken) ? "pointer" : "not-allowed",
             }}
           >
             {running ? (
