@@ -10,6 +10,7 @@ import {
   Cpu,
   Link2,
   UserRound,
+  Github,
 } from "lucide-react";
 
 function PulseDot({ status }: { status: "online" | "degraded" | "offline" }) {
@@ -40,6 +41,7 @@ const navItems = [
   { path: "/pipeline", label: "Pipeline Studio", icon: GitBranch, testId: "nav-pipeline-studio" },
   { path: "/face-swap", label: "Face Swap", icon: UserRound, testId: "nav-face-swap" },
   { path: "/resolve-ops", label: "Resolve Ops", icon: Cpu, testId: "nav-resolve-ops" },
+  { path: "/skills", label: "GitHub Skills", icon: Github, testId: "nav-github-skills" },
   { path: "/analytics", label: "Analytics", icon: Activity, testId: "nav-analytics" },
   { path: "/settings", label: "Settings", icon: Settings, testId: "nav-settings" },
 ];

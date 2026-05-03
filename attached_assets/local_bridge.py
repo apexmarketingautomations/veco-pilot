@@ -335,8 +335,123 @@ def audio_action(action="isolate"):
 
 
 # =============================================================================
+# RESOLVE OPS HELPERS
+# =============================================================================
+def resolve_switch_page(page="color"):
+    if not resolve:
+        return "DEMO: Would switch to {} page.".format(page)
+    pages = {"color": "Color", "edit": "Cut", "fusion": "Fusion", "deliver": "Deliver", "media": "Media", "fairlight": "Fairlight"}
+    page_name = pages.get(page.lower(), "Color")
+    resolve.OpenPage(page_name)
+    return "Switched to {} page.".format(page_name)
+
+
+def resolve_go_to_start():
+    if not resolve:
+        return "DEMO: Would go to timeline start."
+    project = resolve.GetProjectManager().GetCurrentProject()
+    timeline = project.GetCurrentTimeline()
+    timeline.SetCurrentTimecode(timeline.GetStartTimecode())
+    return "Moved playhead to timeline start."
+
+
+def resolve_go_to_end():
+    if not resolve:
+        return "DEMO: Would go to timeline end."
+    project = resolve.GetProjectManager().GetCurrentProject()
+    timeline = project.GetCurrentTimeline()
+    timeline.SetCurrentTimecode(timeline.GetEndTimecode())
+    return "Moved playhead to timeline end."
+
+
+def resolve_render_current_timeline():
+    if not resolve:
+        return "DEMO: Would render current timeline."
+    project = resolve.GetProjectManager().GetCurrentProject()
+    project.AddRenderJob()
+    project.StartRendering()
+    return "Render job queued and started."
+
+
+def resolve_get_project_info():
+    if not resolve:
+        return {"project_name": "Demo Project", "timeline_name": "Demo Timeline",
+                "current_page": "fusion", "fps": 24.0, "width": 1920, "height": 1080}
+    try:
+        pm = resolve.GetProjectManager()
+        project = pm.GetCurrentProject()
+        timeline = project.GetCurrentTimeline()
+        settings = project.GetSetting()
+        return {
+            "project_name": project.GetName(),
+            "timeline_name": timeline.GetName() if timeline else "No Timeline",
+            "current_page": resolve.GetCurrentPage().lower() if resolve.GetCurrentPage() else "unknown",
+            "fps": float(timeline.GetSetting("timelineFrameRate")) if timeline else 24.0,
+            "width": int(settings.get("timelineResolutionWidth", 1920)),
+            "height": int(settings.get("timelineResolutionHeight", 1080)),
+        }
+    except Exception as e:
+        return {"error": str(e)}
+
+
+# =============================================================================
 # FLASK ROUTES
 # =============================================================================
+
+@app.route('/resolve/state', methods=['GET'])
+def resolve_state():
+    """Returns live DaVinci Resolve project/timeline state for the Resolve Ops dashboard."""
+    if not resolve:
+        return jsonify({
+            "connected": False,
+            "project_name": None,
+            "timeline_name": None,
+            "current_page": None,
+            "fps": None,
+            "width": None,
+            "height": None,
+        })
+    try:
+        info = resolve_get_project_info()
+        info["connected"] = "error" not in info
+        return jsonify(info)
+    except Exception as e:
+        return jsonify({"connected": False, "error": str(e)})
+
+
+@app.route('/face-swap/trigger', methods=['POST'])
+def face_swap_trigger():
+    """Trigger a FaceFusion face swap job."""
+    import subprocess
+    data = request.json or {}
+    job_id = data.get("job_id", str(_uuid.uuid4())[:8])
+    source = data.get("source_path", "")
+    target = data.get("target_path", "")
+    output = data.get("output_path", "~/Desktop/facefusion_out.mp4")
+    options = data.get("options", {})
+
+    if not source or not target:
+        return jsonify({"success": False, "error": "source_path and target_path are required"}), 400
+
+    cmd = [
+        "python", "facefusion.py",
+        "--source", os.path.expanduser(source),
+        "--target", os.path.expanduser(target),
+        "--output", os.path.expanduser(output),
+        "--headless",
+    ]
+    for k, v in options.items():
+        cmd += ["--{}".format(k), str(v)]
+
+    try:
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return jsonify({"success": True, "job_id": job_id, "status": "running", "output_path": output})
+    except FileNotFoundError:
+        return jsonify({"success": False, "error": "FaceFusion not found. Install it alongside local_bridge.py and run: python facefusion.py --install-dependencies"})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
 @app.route('/health', methods=['GET'])
 def health_check():
     return jsonify({
@@ -408,6 +523,28 @@ def execute_command():
             prompt = params.get("prompt", "")
             result = yolo_world_mask(prompt)
             return jsonify({"status": "success", "message": result})
+
+        # --- RESOLVE OPS ---
+        elif intent == "switch_page":
+            page = params.get("page", "color")
+            result = resolve_switch_page(page)
+            return jsonify({"status": "success", "message": result})
+
+        elif intent == "go_to_start":
+            result = resolve_go_to_start()
+            return jsonify({"status": "success", "message": result})
+
+        elif intent == "go_to_end":
+            result = resolve_go_to_end()
+            return jsonify({"status": "success", "message": result})
+
+        elif intent == "render_current_timeline":
+            result = resolve_render_current_timeline()
+            return jsonify({"status": "success", "message": result})
+
+        elif intent == "get_project_info":
+            info = resolve_get_project_info()
+            return jsonify({"status": "success", "message": "Project info retrieved.", "data": info})
 
         else:
             return jsonify({"status": "error", "message": "Unknown intent: {}".format(intent)}), 400

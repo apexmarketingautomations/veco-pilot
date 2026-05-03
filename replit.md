@@ -7,10 +7,20 @@ Resolve Bridge is an AI Copilot web interface for DaVinci Resolve. It provides a
 The project follows a full-stack TypeScript architecture with a React frontend, Express backend, and PostgreSQL database.
 
 ## Recent Changes (May 3 2026)
+- Fixed all nav/page oversights from the Apex UI overhaul:
+  - GitHub Skills nav entry restored to sidebar (was dropped during UI rebuild)
+  - Analytics page now live: real command history stats, success rate, most-used scripts bar chart, recent activity feed
+  - Settings page now live: bridge URL input with Save & Connect, default context picker, GitHub webhook URL with copy button, bridge script quick-start guide
+- Extended `local_bridge.py` with all missing endpoints:
+  - `GET /resolve/state` — returns live project/timeline state for Resolve Ops
+  - `POST /face-swap/trigger` — fires FaceFusion headless job
+  - New `/execute` intents: `switch_page`, `go_to_start`, `go_to_end`, `render_current_timeline`, `get_project_info`
+- Bridge URL sync: Settings page saves to both localStorage (Zustand) and DB on "Save & Connect"
+
+## Previous Changes (May 3 2026 — earlier)
 - Added full AI Pipeline system integrated from Python pipeline modules
 - New `pipeline_jobs` and `pipeline_events` DB tables for job tracking
 - New `/pipeline` page with Remotion render trigger, file watcher control, job queue, and event log
-- Top-level nav tabs: Scripts (dashboard) ↔ Pipeline page
 - New API routes: `/api/pipeline/jobs`, `/api/pipeline/trigger`, `/api/pipeline/watcher/*`, `/api/pipeline/sync/:id`
 - Extended `local_bridge.py` with pipeline endpoints: `/pipeline/trigger`, `/pipeline/jobs`, `/pipeline/watcher/*`
 - Pipeline runs in background thread on local machine; web app polls for status updates
