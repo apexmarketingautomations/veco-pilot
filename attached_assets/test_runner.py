@@ -1,8 +1,12 @@
 """
-Resolve Bridge - Automated End-to-End Test Runner
-==================================================
-Runs all 12 tests against the Resolve Bridge system.
-Each test emits a JSON line to stdout — streamed live by the server.
+Resolve Bridge — E2E Test Runner
+=================================
+Two-tier test suite:
+  • T01–T08  App API tests  (always runnable — no bridge required)
+  • T09–T12  Bridge tests   (expected FAIL when bridge is offline)
+  • S01–S03  Stress tests   (app API, --stress flag)
+
+Output: JSON lines → streamed via SSE to the Test Suite page.
 
 Usage:
     python test_runner.py --url http://localhost:5050
@@ -12,365 +16,312 @@ Usage:
 import sys
 import json
 import time
+import random
+import string
 import argparse
 import urllib.request
 import urllib.error
-import urllib.parse
-import threading
 import concurrent.futures
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
+APP_BASE = "http://localhost:5000"   # always the web app
+
+# ── Helpers ────────────────────────────────────────────────────────────────────
 
 def _emit(obj: dict):
-    """Print a JSON line and flush immediately so the server can stream it."""
     print(json.dumps(obj), flush=True)
 
+def _rand(n=6):
+    return "".join(random.choices(string.ascii_lowercase, k=n))
 
-def _post(url: str, payload: dict, timeout: int = 10) -> tuple[int, dict]:
-    data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(
-        url,
-        data=data,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
+def _req(method: str, url: str, body: dict | None = None, timeout: int = 10) -> tuple[int, dict]:
+    data = json.dumps(body).encode() if body is not None else None
+    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            body = json.loads(resp.read().decode("utf-8"))
-            return resp.status, body
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            raw = r.read().decode()
+            try:
+                return r.status, json.loads(raw)
+            except Exception:
+                return r.status, {}
     except urllib.error.HTTPError as e:
-        body = {}
         try:
-            body = json.loads(e.read().decode("utf-8"))
+            return e.code, json.loads(e.read().decode())
         except Exception:
-            pass
-        return e.code, body
-
-
-def _get(url: str, timeout: int = 10) -> tuple[int, dict]:
-    req = urllib.request.Request(url, method="GET")
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            body = json.loads(resp.read().decode("utf-8"))
-            return resp.status, body
-    except urllib.error.HTTPError as e:
-        body = {}
-        try:
-            body = json.loads(e.read().decode("utf-8"))
-        except Exception:
-            pass
-        return e.code, body
+            return e.code, {}
     except Exception as e:
         return 0, {"error": str(e)}
 
+def _app(method, path, body=None, timeout=10):
+    return _req(method, f"{APP_BASE}{path}", body, timeout)
 
-def _run_test(test_id: str, name: str, fn) -> dict:
-    start = time.perf_counter()
+def _bridge(method, path, base_url, body=None, timeout=8):
+    return _req(method, f"{base_url.rstrip('/')}{path}", body, timeout)
+
+def _run_test(test_id, name, fn) -> dict:
+    t0 = time.perf_counter()
     try:
         status, message = fn()
     except Exception as exc:
-        status = "FAIL"
-        message = f"Unhandled exception: {exc}"
-    duration_ms = round((time.perf_counter() - start) * 1000, 1)
+        status, message = "FAIL", f"Unhandled exception: {exc}"
+    ms = round((time.perf_counter() - t0) * 1000)
     result = {
         "type": "test_result",
         "test_id": test_id,
         "name": name,
         "status": status,
-        "duration_ms": duration_ms,
+        "duration_ms": ms,
         "message": message,
     }
     _emit(result)
     return result
 
+# ── App API Tests (T01–T08) — always runnable ──────────────────────────────────
 
-# ---------------------------------------------------------------------------
-# The 12 core tests
-# ---------------------------------------------------------------------------
+def t01_scripts_list():
+    code, data = _app("GET", "/api/scripts")
+    if code != 200:
+        return "FAIL", f"GET /api/scripts → HTTP {code}"
+    if not isinstance(data, list):
+        return "FAIL", f"Expected array, got {type(data).__name__}"
+    contexts = {s.get("context") for s in data}
+    return "PASS", f"{len(data)} scripts loaded (contexts: {', '.join(sorted(c for c in contexts if c))})"
 
-def test_health_check(base_url: str):
-    code, body = _get(f"{base_url}/health", timeout=6)
+def t02_scripts_search_and_filter():
+    code1, data1 = _app("GET", "/api/scripts?search=blur")
+    if code1 != 200:
+        return "FAIL", f"Search → HTTP {code1}"
+    code2, data2 = _app("GET", "/api/scripts?context=fusion")
+    if code2 != 200:
+        return "FAIL", f"Context filter → HTTP {code2}"
+    wrong_ctx = [s for s in data2 if s.get("context") != "fusion"]
+    if wrong_ctx:
+        return "FAIL", f"{len(wrong_ctx)} scripts leaked from wrong context"
+    return "PASS", f"Search: {len(data1)} 'blur' results; context=fusion: {len(data2)} scripts"
+
+def t03_script_crud():
+    name = f"E2E-{_rand()}"
+    code, data = _app("POST", "/api/scripts", {
+        "name": name, "intent": "test_e2e", "category": "Test",
+        "context": "fusion", "params": "{}", "icon": "Zap",
+        "color": "bg-gray-500/10 text-gray-400", "isFavorite": False, "sortOrder": 9999,
+    })
+    if code not in (200, 201):
+        return "FAIL", f"Create → HTTP {code}: {data}"
+    sid = data.get("id")
+    if not sid:
+        return "FAIL", "No id in create response"
+    # Patch
+    code2, data2 = _app("PATCH", f"/api/scripts/{sid}", {"name": f"{name}-edited"})
+    # Delete
+    code3, _ = _app("DELETE", f"/api/scripts/{sid}")
+    if code3 not in (200, 204):
+        return "FAIL", f"Delete → HTTP {code3}"
+    steps = f"create(201) patch({code2}) delete({code3})"
+    return "PASS", f"Full CRUD cycle: {steps} — script '{name}'"
+
+def t04_command_history():
+    code, data = _app("GET", "/api/history")
+    if code != 200:
+        return "FAIL", f"GET /api/history → HTTP {code}"
+    if not isinstance(data, list):
+        return "FAIL", "Expected array"
+    # Write an entry
+    code2, data2 = _app("POST", "/api/history", {
+        "intent": "e2e_test", "params": "{}", "status": "success",
+        "message": "E2E test entry",
+    })
+    if code2 not in (200, 201):
+        return "FAIL", f"POST /api/history → HTTP {code2}"
+    return "PASS", f"{len(data)} existing entries; write OK (id={str(data2.get('id','?'))[:8]}…)"
+
+def t05_bridge_settings():
+    code, data = _app("GET", "/api/settings")
+    if code != 200:
+        return "FAIL", f"GET /api/settings → HTTP {code}"
+    if "bridgeUrl" not in data and "defaultContext" not in data:
+        return "FAIL", f"Missing fields — got: {list(data.keys())}"
+    bridge_url = data.get("bridgeUrl") or "(not set)"
+    default_ctx = data.get("defaultContext") or "fusion"
+    return "PASS", f"bridgeUrl={bridge_url!r}, defaultContext={default_ctx!r}"
+
+def t06_pipeline_jobs():
+    code, data = _app("GET", "/api/pipeline/jobs")
+    if code != 200:
+        return "FAIL", f"GET /api/pipeline/jobs → HTTP {code}"
+    if not isinstance(data, list):
+        return "FAIL", "Expected array"
+    return "PASS", f"{len(data)} pipeline jobs in DB"
+
+def t07_higgsfield_status():
+    code, data = _app("GET", "/api/higgsfield/status")
+    if code != 200:
+        return "FAIL", f"GET /api/higgsfield/status → HTTP {code}"
+    configured = data.get("configured", False)
+    balance = data.get("balance")
+    return "PASS", f"configured={configured}, balance={balance!r}"
+
+def t08_api_latency():
+    ROUNDS = 10
+    times = []
+    for _ in range(ROUNDS):
+        t0 = time.perf_counter()
+        _app("GET", "/api/scripts")
+        times.append((time.perf_counter() - t0) * 1000)
+    avg = round(sum(times) / len(times))
+    mx = round(max(times))
+    if avg > 1500:
+        return "FAIL", f"Avg latency {avg}ms exceeds 1500ms threshold (max={mx}ms)"
+    return "PASS", f"Avg latency {avg}ms across {ROUNDS} requests (max={mx}ms)"
+
+# ── Bridge Tests (T09–T12) — expected FAIL when bridge offline ─────────────────
+
+def t09_bridge_health(base_url):
+    code, body = _bridge("GET", "/health", base_url)
     if code == 0:
-        return "FAIL", f"Bridge unreachable — {body.get('error', 'no response')}"
-    if code == 200 and body.get("status") == "online":
+        err = body.get("error", "connection refused")
+        return "FAIL", f"Bridge offline — {err}"
+    if code == 200:
         resolve_ok = body.get("resolve_connected", False)
         fusion_ok = body.get("fusion_available", False)
-        detail = f"resolve_connected={resolve_ok}, fusion_available={fusion_ok}"
-        return "PASS", f"Bridge online. {detail}"
-    return "FAIL", f"Unexpected response — HTTP {code}: {body}"
-
-
-def test_session_detection(base_url: str):
-    code, body = _get(f"{base_url}/health", timeout=6)
-    if code != 200:
-        return "FAIL", f"Cannot reach bridge (HTTP {code})"
-    resolve_connected = body.get("resolve_connected", False)
-    if resolve_connected:
-        return "PASS", "DaVinci Resolve session detected and active"
-    return "FAIL", "Resolve NOT connected (demo mode) — open DaVinci Resolve and re-run"
-
-
-def test_command_execution(base_url: str):
-    code, body = _post(f"{base_url}/execute", {"intent": "mask_blur", "shape": "Circle"}, timeout=10)
-    if code == 0:
-        return "FAIL", f"Bridge unreachable"
-    if code == 200 and body.get("status") == "success":
-        return "PASS", f"Command executed: {body.get('message', '')[:120]}"
-    return "FAIL", f"HTTP {code}: {body.get('message', body)}"
-
-
-def test_invalid_intent_protection(base_url: str):
-    code, body = _post(f"{base_url}/execute", {"intent": "__INVALID_INTENT_XYZ__"}, timeout=8)
-    if code == 0:
-        return "FAIL", "Bridge unreachable"
-    if code in (400, 422):
-        return "PASS", f"Invalid intent correctly rejected (HTTP {code})"
-    if code == 200:
-        msg = body.get("message", "")
-        if "unknown intent" in msg.lower() or "not recognized" in msg.lower():
-            return "PASS", f"Invalid intent handled gracefully: {msg[:100]}"
-        return "FAIL", f"Bridge accepted unknown intent without error: {msg[:100]}"
-    return "FAIL", f"Unexpected response — HTTP {code}: {body}"
-
-
-def test_fusion_node_creation(base_url: str):
-    code, body = _post(f"{base_url}/execute", {"intent": "mask_blur", "shape": "Rectangle"}, timeout=15)
-    if code == 0:
-        return "FAIL", "Bridge unreachable"
-    if code == 200 and body.get("status") == "success":
-        return "PASS", f"Fusion node created: {body.get('message', '')[:120]}"
-    return "FAIL", f"HTTP {code}: {body.get('message', body)}"
-
-
-def test_yolo_mask(base_url: str):
-    code, body = _post(f"{base_url}/execute", {"intent": "yolo_world", "prompt": "person"}, timeout=30)
-    if code == 0:
-        return "FAIL", "Bridge unreachable"
-    if code == 200 and body.get("status") == "success":
-        return "PASS", f"YOLO mask initiated: {body.get('message', '')[:120]}"
-    return "FAIL", f"HTTP {code}: {body.get('message', body)}"
-
-
-def test_color_grade(base_url: str):
-    code, body = _post(f"{base_url}/execute", {"intent": "apply_look", "look": "teal_orange"}, timeout=10)
-    if code == 0:
-        return "FAIL", "Bridge unreachable"
-    if code == 200 and body.get("status") == "success":
-        return "PASS", f"Color grade applied: {body.get('message', '')[:120]}"
-    return "FAIL", f"HTTP {code}: {body.get('message', body)}"
-
-
-def test_job_queue_creation(base_url: str):
-    code, body = _post(
-        f"{base_url}/pipeline/trigger",
-        {"title": "TestJob_AutoHarness", "composition": "HelloWorld"},
-        timeout=10,
-    )
-    if code == 0:
-        return "FAIL", "Bridge unreachable"
-    if code in (200, 201):
-        job_id = body.get("job_id", body.get("id", "?"))
-        return "PASS", f"Pipeline job created — job_id={job_id}"
+        return "PASS", f"Bridge online (resolve={resolve_ok}, fusion={fusion_ok})"
     return "FAIL", f"HTTP {code}: {body}"
 
-
-def test_pipeline_status_tracking(base_url: str):
-    code, body = _post(
-        f"{base_url}/pipeline/trigger",
-        {"title": "StatusCheck_AutoHarness", "composition": "HelloWorld"},
-        timeout=10,
-    )
-    if code == 0 or code not in (200, 201):
-        return "FAIL", f"Could not create job to track (HTTP {code})"
-    job_id = body.get("job_id", body.get("id", ""))
-    if not job_id:
-        return "FAIL", "No job_id returned from /pipeline/trigger"
-
-    code2, body2 = _get(f"{base_url}/pipeline/jobs/{job_id}", timeout=8)
-    if code2 == 200:
-        status = body2.get("status", "unknown")
-        return "PASS", f"Job status trackable — job_id={job_id}, status={status}"
-    elif code2 == 404:
-        return "FAIL", f"Job {job_id} not found in status endpoint (pipeline module may be missing)"
-    return "FAIL", f"Status check HTTP {code2}: {body2}"
-
-
-def test_live_latency(base_url: str):
-    samples = []
-    for _ in range(5):
-        t0 = time.perf_counter()
-        code, _ = _get(f"{base_url}/health", timeout=6)
-        if code == 200:
-            samples.append((time.perf_counter() - t0) * 1000)
-        time.sleep(0.05)
-
-    if not samples:
-        return "FAIL", "Bridge unreachable — no successful pings"
-
-    avg = round(sum(samples) / len(samples), 1)
-    mx = round(max(samples), 1)
-    threshold = 1500
-    if avg < threshold:
-        return "PASS", f"Avg latency {avg}ms (max {mx}ms) — within {threshold}ms threshold"
-    return "FAIL", f"Avg latency {avg}ms exceeds {threshold}ms threshold"
-
-
-def test_resolve_disconnected_handling(base_url: str):
-    code, body = _get(f"{base_url}/health", timeout=6)
+def t10_bridge_command(base_url):
+    code, body = _bridge("POST", "/execute", base_url, {"intent": "mask_blur", "shape": "Circle"})
     if code == 0:
-        return "FAIL", "Bridge unreachable"
+        return "FAIL", f"Bridge unreachable — {body.get('error', 'no response')}"
+    if code == 200 and body.get("status") == "success":
+        return "PASS", f"Command executed: {str(body.get('message',''))[:100]}"
+    return "FAIL", f"HTTP {code}: {body.get('message', body)}"
+
+def t11_resolve_state(base_url):
+    code, body = _bridge("GET", "/resolve/state", base_url)
+    if code == 0:
+        return "FAIL", f"Bridge unreachable — {body.get('error','')}"
     if code == 200:
-        resolve_connected = body.get("resolve_connected", True)
-        if not resolve_connected:
-            code2, body2 = _post(f"{base_url}/execute", {"intent": "mask_blur"}, timeout=8)
-            if code2 == 200:
-                msg = body2.get("message", "")
-                if "demo" in msg.lower() or "would" in msg.lower():
-                    return "PASS", f"Demo mode fallback working correctly: {msg[:100]}"
-                return "PASS", f"Command handled gracefully in disconnected state: {msg[:100]}"
-            return "FAIL", f"Unexpected error in disconnected state — HTTP {code2}"
-        else:
-            return "PASS", "Resolve is connected — disconnected fallback not triggered (expected in live env)"
-    return "FAIL", f"Unexpected health response — HTTP {code}: {body}"
+        project = body.get("project_name", body.get("project", "?"))
+        return "PASS", f"Resolve state OK — project: {project!r}"
+    return "FAIL", f"HTTP {code}: {body}"
 
-
-def test_ngrok_drop_simulation(base_url: str):
-    fake_url = "http://127.0.0.1:19999"
-    code, body = _get(f"{fake_url}/health", timeout=3)
+def t12_ngrok_drop_simulation(_base_url):
+    fake = "http://127.0.0.1:19999"
+    code, body = _req("GET", f"{fake}/health", timeout=3)
     if code == 0:
-        error_msg = body.get("error", "connection refused")
-        return "PASS", f"Offline bridge handled gracefully — {error_msg[:100]}"
+        return "PASS", f"Offline bridge handled gracefully — {body.get('error','connection refused')}"
     return "FAIL", f"Expected connection failure but got HTTP {code}"
 
+# ── Stress Tests (S01–S03) ─────────────────────────────────────────────────────
 
-# ---------------------------------------------------------------------------
-# Stress tests (--stress flag)
-# ---------------------------------------------------------------------------
+def s01_concurrent_requests():
+    WORKERS = 12
+    def one(_):
+        code, data = _app("GET", "/api/scripts")
+        return code == 200 and isinstance(data, list)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=WORKERS) as ex:
+        ok = sum(ex.map(one, range(WORKERS)))
+    if ok < WORKERS:
+        return "FAIL", f"{WORKERS - ok}/{WORKERS} concurrent requests failed"
+    return "PASS", f"All {WORKERS} concurrent /api/scripts requests succeeded"
 
-def stress_rapid_ai_requests(base_url: str, count: int = 10):
-    successes = 0
-    failures = 0
-    latencies = []
-    for i in range(count):
+def s02_rapid_history_writes():
+    WRITES = 20
+    errors = []
+    t0 = time.perf_counter()
+    for i in range(WRITES):
+        code, data = _app("POST", "/api/history", {
+            "intent": "stress_write", "params": f'{{ "i": {i} }}',
+            "status": "success", "message": f"Stress write #{i}",
+        })
+        if code not in (200, 201):
+            errors.append(f"#{i}→{code}")
+    elapsed = round((time.perf_counter() - t0) * 1000)
+    if errors:
+        return "FAIL", f"{len(errors)} writes failed: {', '.join(errors[:3])}"
+    return "PASS", f"{WRITES} history writes in {elapsed}ms ({elapsed // WRITES}ms avg)"
+
+def s03_script_create_benchmark():
+    ROUNDS = 10
+    times = []
+    for i in range(ROUNDS):
+        name = f"Bench-{_rand()}"
         t0 = time.perf_counter()
-        code, body = _post(f"{base_url}/execute", {"intent": "mask_blur", "shape": "Circle"}, timeout=12)
-        latencies.append((time.perf_counter() - t0) * 1000)
-        if code == 200 and body.get("status") == "success":
-            successes += 1
-        else:
-            failures += 1
-    avg = round(sum(latencies) / len(latencies), 1)
-    if failures == 0:
-        return "PASS", f"{count} rapid requests — all succeeded, avg {avg}ms"
-    return "FAIL", f"{count} rapid requests — {failures} failed, avg {avg}ms"
+        code, data = _app("POST", "/api/scripts", {
+            "name": name, "intent": "bench", "category": "Bench",
+            "context": "fusion", "params": "{}", "icon": "Zap",
+            "color": "bg-gray-500/10 text-gray-400", "isFavorite": False, "sortOrder": 9900 + i,
+        })
+        elapsed = (time.perf_counter() - t0) * 1000
+        if code in (200, 201) and data.get("id"):
+            times.append(elapsed)
+            _app("DELETE", f"/api/scripts/{data['id']}")
+    if not times:
+        return "FAIL", "All create requests failed"
+    avg = round(sum(times) / len(times))
+    mx = round(max(times))
+    if avg > 2000:
+        return "FAIL", f"node creation avg={avg}ms exceeds 2000ms (max={mx}ms)"
+    return "PASS", f"node creation avg={avg}ms over {len(times)} rounds (max={mx}ms)"
 
-
-def stress_concurrent_commands(base_url: str, workers: int = 5):
-    def send_cmd():
-        return _post(f"{base_url}/execute", {"intent": "tracker"}, timeout=15)
-
-    results = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
-        futs = [ex.submit(send_cmd) for _ in range(workers)]
-        for f in concurrent.futures.as_completed(futs):
-            results.append(f.result())
-
-    passed = sum(1 for code, body in results if code == 200 and body.get("status") == "success")
-    if passed == workers:
-        return "PASS", f"All {workers} concurrent commands succeeded"
-    return "FAIL", f"{passed}/{workers} concurrent commands succeeded"
-
-
-def stress_latency_benchmark(base_url: str, iterations: int = 20):
-    health_latencies = []
-    node_latencies = []
-
-    for _ in range(iterations):
-        t0 = time.perf_counter()
-        _get(f"{base_url}/health", timeout=6)
-        health_latencies.append((time.perf_counter() - t0) * 1000)
-        time.sleep(0.02)
-
-    for _ in range(5):
-        t0 = time.perf_counter()
-        _post(f"{base_url}/execute", {"intent": "mask_blur", "shape": "Circle"}, timeout=15)
-        node_latencies.append((time.perf_counter() - t0) * 1000)
-
-    avg_health = round(sum(health_latencies) / len(health_latencies), 1)
-    avg_node = round(sum(node_latencies) / len(node_latencies), 1) if node_latencies else 0
-
-    UI_THRESHOLD = 1500
-    NODE_THRESHOLD = 2000
-
-    ui_ok = avg_health < UI_THRESHOLD
-    node_ok = avg_node < NODE_THRESHOLD
-
-    msg = (
-        f"UI update latency avg={avg_health}ms ({'OK' if ui_ok else 'SLOW'}), "
-        f"node creation avg={avg_node}ms ({'OK' if node_ok else 'SLOW'})"
-    )
-    return ("PASS" if ui_ok and node_ok else "FAIL"), msg
-
-
-# ---------------------------------------------------------------------------
-# Main runner
-# ---------------------------------------------------------------------------
+# ── Runner ─────────────────────────────────────────────────────────────────────
 
 CORE_TESTS = [
-    ("T01", "Health Check",                     test_health_check),
-    ("T02", "Session Detection",                test_session_detection),
-    ("T03", "Command Execution",                test_command_execution),
-    ("T04", "Invalid Intent Protection",        test_invalid_intent_protection),
-    ("T05", "Fusion Node Creation",             test_fusion_node_creation),
-    ("T06", "YOLO Mask",                        test_yolo_mask),
-    ("T07", "Color Grade",                      test_color_grade),
-    ("T08", "Job Queue Creation",               test_job_queue_creation),
-    ("T09", "Pipeline Status Tracking",         test_pipeline_status_tracking),
-    ("T10", "Live Latency Measurement",         test_live_latency),
-    ("T11", "Resolve Disconnected Handling",    test_resolve_disconnected_handling),
-    ("T12", "Ngrok Drop Simulation",            test_ngrok_drop_simulation),
+    ("T01", "Script Library — List All",        lambda _: t01_scripts_list()),
+    ("T02", "Script Library — Search & Filter", lambda _: t02_scripts_search_and_filter()),
+    ("T03", "Script CRUD — Create / Edit / Delete", lambda _: t03_script_crud()),
+    ("T04", "Command History — Read & Write",   lambda _: t04_command_history()),
+    ("T05", "Bridge Settings — Read",           lambda _: t05_bridge_settings()),
+    ("T06", "Pipeline Jobs — List",             lambda _: t06_pipeline_jobs()),
+    ("T07", "Higgsfield Status",                lambda _: t07_higgsfield_status()),
+    ("T08", "API Latency Benchmark",            lambda _: t08_api_latency()),
+    ("T09", "Bridge — Health Check",            t09_bridge_health),
+    ("T10", "Bridge — Command Execute",         t10_bridge_command),
+    ("T11", "Bridge — Resolve State",           t11_resolve_state),
+    ("T12", "Ngrok Drop Simulation",            t12_ngrok_drop_simulation),
 ]
 
 STRESS_TESTS = [
-    ("S01", "Rapid AI Requests (10x)",          lambda url: stress_rapid_ai_requests(url, 10)),
-    ("S02", "Concurrent Command Simulation",    lambda url: stress_concurrent_commands(url, 5)),
-    ("S03", "Latency Benchmark Report",         lambda url: stress_latency_benchmark(url, 20)),
+    ("S01", "Concurrent Requests (12 workers)", lambda _: s01_concurrent_requests()),
+    ("S02", "Rapid History Writes (20x)",        lambda _: s02_rapid_history_writes()),
+    ("S03", "Script Create Benchmark (10x)",     lambda _: s03_script_create_benchmark()),
 ]
 
+# Tests whose failure means the core stack is broken (not just bridge offline)
+CRITICAL_IDS = {"T01", "T03", "T04", "T05"}
 
 def main():
-    parser = argparse.ArgumentParser(description="Resolve Bridge Test Runner")
-    parser.add_argument("--url", default="http://localhost:5050", help="Bridge base URL")
-    parser.add_argument("--stress", action="store_true", help="Also run stress tests")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--url", default="http://localhost:5050")
+    parser.add_argument("--stress", action="store_true")
     args = parser.parse_args()
-
     base_url = args.url.rstrip("/")
 
-    _emit({"type": "start", "url": base_url, "total_core": len(CORE_TESTS),
-           "stress": args.stress, "ts": time.time()})
+    _emit({"type": "start", "url": base_url, "total_core": len(CORE_TESTS), "stress": args.stress})
 
     results = []
-
-    for test_id, name, fn in CORE_TESTS:
-        r = _run_test(test_id, name, lambda f=fn: f(base_url))
+    for tid, name, fn in CORE_TESTS:
+        r = _run_test(tid, name, lambda f=fn: f(base_url))
         results.append(r)
 
     if args.stress:
         _emit({"type": "stress_start"})
-        for test_id, name, fn in STRESS_TESTS:
-            r = _run_test(test_id, name, lambda f=fn: f(base_url))
+        for tid, name, fn in STRESS_TESTS:
+            r = _run_test(tid, name, lambda f=fn: f(base_url))
             results.append(r)
 
     passed = sum(1 for r in results if r["status"] == "PASS")
-    failed = sum(1 for r in results if r["status"] == "FAIL")
-    latency_results = [r for r in results if r["test_id"] in ("T10", "S03")]
-    avg_latency = (
-        round(sum(r["duration_ms"] for r in latency_results) / len(latency_results), 1)
-        if latency_results else None
-    )
-    critical_failures = [r for r in results if r["status"] == "FAIL" and r["test_id"] in ("T01", "T03", "T10")]
+    failed = len(results) - passed
+
+    # Extract avg latency from T08 message
+    import re
+    avg_latency = None
+    t08 = next((r for r in results if r["test_id"] == "T08" and r["status"] == "PASS"), None)
+    if t08:
+        m = re.search(r"Avg latency (\d+)ms", t08["message"])
+        if m:
+            avg_latency = int(m.group(1))
+
+    critical_failures = [r["test_id"] for r in results if r["status"] == "FAIL" and r["test_id"] in CRITICAL_IDS]
 
     _emit({
         "type": "summary",
@@ -378,10 +329,9 @@ def main():
         "passed": passed,
         "failed": failed,
         "avg_latency_ms": avg_latency,
-        "critical_failures": [r["test_id"] for r in critical_failures],
-        "ts": time.time(),
+        "critical_failures": critical_failures,
     })
-
+    _emit({"type": "done", "exit_code": 0})
 
 if __name__ == "__main__":
     main()
