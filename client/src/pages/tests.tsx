@@ -451,6 +451,7 @@ function HistoryPanel({
 export default function TestsPage() {
   const [running, setRunning] = useState(false);
   const [stress, setStress] = useState(false);
+  const [bridgeUrl, setBridgeUrl] = useState("");
   const [results, setResults] = useState<TestResult[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [stressStarted, setStressStarted] = useState(false);
@@ -491,6 +492,10 @@ export default function TestsPage() {
 
   useEffect(() => {
     fetchHistory();
+    fetch("/api/settings")
+      .then((r) => r.ok ? r.json() : null)
+      .then((data) => { if (data?.bridgeUrl) setBridgeUrl(data.bridgeUrl); })
+      .catch(() => {});
   }, [fetchHistory]);
 
   const selectRun = async (id: string) => {
@@ -534,7 +539,7 @@ export default function TestsPage() {
     fetch("/api/tests/run", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ stress }),
+      body: JSON.stringify({ stress, bridgeUrl: bridgeUrl.trim() || undefined }),
       signal: ctrl.signal,
     })
       .then(async (resp) => {
@@ -663,6 +668,24 @@ export default function TestsPage() {
         </div>
 
         <div className="flex items-center gap-3">
+          {/* Bridge URL override */}
+          <input
+            data-testid="input-bridge-url"
+            type="text"
+            value={bridgeUrl}
+            onChange={(e) => setBridgeUrl(e.target.value)}
+            disabled={running}
+            placeholder="http://localhost:5050"
+            className="text-xs font-mono rounded-xl px-3 py-2 outline-none transition-colors"
+            style={{
+              backgroundColor: "rgba(255,255,255,0.05)",
+              border: "1px solid rgba(255,255,255,0.10)",
+              color: "rgba(255,255,255,0.75)",
+              width: "220px",
+              opacity: running ? 0.5 : 1,
+            }}
+          />
+
           {/* Stress toggle */}
           <label className="flex items-center gap-2 cursor-pointer" data-testid="toggle-stress">
             <div

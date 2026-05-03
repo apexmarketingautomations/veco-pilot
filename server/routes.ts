@@ -754,7 +754,8 @@ Rules:
 
   app.post("/api/tests/run", async (req, res) => {
     const settings = await storage.getBridgeSettings();
-    const bridgeUrl = settings.bridgeUrl || "http://localhost:5050";
+    const overrideUrl = (req.body?.bridgeUrl as string | undefined)?.trim();
+    const bridgeUrl = overrideUrl || settings.bridgeUrl || "http://localhost:5050";
     const stress = req.body?.stress === true;
 
     const scriptPath = path.join(SKILLS_DIR, "test_runner.py");
