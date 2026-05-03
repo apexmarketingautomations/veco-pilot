@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useBridgeStore } from "@/lib/bridge-store";
 import { useToast } from "@/hooks/use-toast";
 import { motion } from "framer-motion";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Cpu,
   Film,
@@ -215,8 +214,8 @@ export default function ResolveOpsPage() {
   const connected = resolveState?.connected && isConnected;
 
   const handleAction = async (action: QuickAction) => {
-    if (!isConnected) {
-      toast({ title: "Bridge offline", description: "Connect your bridge first.", variant: "destructive" });
+    if (!connected) {
+      toast({ title: "Resolve not available", description: "Bridge must be connected and Resolve must be running.", variant: "destructive" });
       return;
     }
     setLoadingAction(action.id);
