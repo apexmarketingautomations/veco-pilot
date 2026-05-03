@@ -1,0 +1,293 @@
+Yeah—this UI is currently reading like a **prototype dashboard glued together by features**, not a product. We’re going to fix that by upgrading it into a **cohesive control surface (Apex-grade UI)** with hierarchy, spacing, and intent clarity.
+
+Below is a **drop-in UI overhaul prompt + structure spec** you can apply directly in Replit Agent or your codebase.
+
+---
+
+# 🧠 UI HARDENING SPEC — “APEX CONTROL SURFACE v2”
+
+## 🎯 CORE GOAL
+
+Transform the current UI into:
+
+> A premium AI operations dashboard for real-time Resolve + pipeline control
+> Not a dev panel. Not a tool dump. A **command-grade interface**
+
+---
+
+# 🧱 1. INFORMATION ARCHITECTURE FIX (MOST IMPORTANT)
+
+Right now everything is flat. Fix by splitting into 4 layers:
+
+## NAV STRUCTURE (NEW)
+
+```
+Dashboard
+├── Live Control
+├── Pipeline Studio
+├── Resolve Ops
+├── Analytics
+└── Settings
+```
+
+---
+
+# 🧭 2. LAYOUT SYSTEM (STOP RANDOM UI PLACEMENT)
+
+Replace current layout with:
+
+## MASTER GRID
+
+```css
+grid-template-columns: 260px 1fr 340px;
+```
+
+### LEFT SIDEBAR (Command Rail)
+
+* Navigation
+* Status indicators
+* Connection state (Resolve / Ngrok / API)
+
+### CENTER (Primary Work Surface)
+
+* Active tool (Dashboard / Pipeline / Control)
+* Only ONE primary focus view at a time
+
+### RIGHT PANEL (Inspector)
+
+* Live logs
+* Command history
+* Execution status
+* AI responses
+
+---
+
+# 🎨 3. VISUAL UPGRADE (MAKE IT NOT LOOK CHEAP)
+
+## GLOBAL STYLE RULES
+
+### ❌ REMOVE
+
+* harsh borders
+* random button styles
+* inconsistent spacing
+* default Tailwind look
+* flat white backgrounds everywhere
+
+### ✅ ADD
+
+#### Background system
+
+* Dark base:
+
+  * `#0B0F17` main
+  * `#0F1623` panels
+  * `#111C2E` elevated surfaces
+
+#### Glass layering
+
+```css
+backdrop-blur: 12px;
+background: rgba(17, 28, 46, 0.6);
+border: 1px solid rgba(255,255,255,0.06);
+```
+
+#### Shadow system
+
+* soft depth only:
+
+  * `0 10px 30px rgba(0,0,0,0.35)`
+
+---
+
+# 🧠 4. COMPONENT DESIGN SYSTEM
+
+## BUTTONS (FIX EVERYTHING HERE)
+
+### Primary Button
+
+* gradient subtle:
+
+  * `#4F8CFF → #6AA6FF`
+* glow on hover (very light)
+* 10–12px radius
+* uppercase tracking slight
+
+### Secondary Button
+
+* transparent glass
+* hover brighten
+
+### Danger Button
+
+* muted red (NOT neon)
+
+---
+
+## CARDS
+
+Replace all cards with:
+
+* rounded-xl (16px)
+* soft blur background
+* top-left accent line (active state indicator)
+
+---
+
+## STATUS INDICATORS
+
+Replace text status like:
+
+> connected / disconnected
+
+With:
+
+* green pulse dot = live
+* yellow = degraded
+* red = offline
+
+Add subtle animation pulse
+
+---
+
+# ⚡ 5. DASHBOARD REDESIGN (THIS IS KEY)
+
+## OLD:
+
+messy panels, mixed tools, no hierarchy
+
+## NEW:
+
+### TOP BAR (GLOBAL STATE)
+
+* Resolve connection status
+* Pipeline status
+* Active job count
+* latency indicator
+
+---
+
+### MAIN DASHBOARD SECTIONS
+
+#### 1. “LIVE COMMAND”
+
+Single input:
+
+```
+Enter intent / prompt...
+```
+
+Button:
+→ EXECUTE
+
+This becomes your PRIMARY interaction model
+
+---
+
+#### 2. “ACTIVE PIPELINE”
+
+* shows running jobs
+* progress bars
+* step graph (node-like visualization)
+
+---
+
+#### 3. “RESOLVE STATE”
+
+* current project
+* active comp
+* last executed node
+* error log (if any)
+
+---
+
+# 🧪 6. PIPELINE UI (YOU ALREADY HAVE BACKEND)
+
+Turn it into:
+
+## VISUAL NODE FLOW
+
+Each job = card:
+
+* Trigger
+* Processing
+* Resolve Execution
+* Output
+
+Status:
+
+* queued
+* running
+* success
+* failed
+
+Add timeline scrub bar
+
+---
+
+# 🧾 7. LOG PANEL (RIGHT SIDE)
+
+Replace raw logs with structured blocks:
+
+```
+✔ Command Executed
+Intent: yolo_world
+Time: 1.2s
+Result: 12 objects tracked
+```
+
+OR
+
+```
+⚠ Warning
+Resolve disconnected
+Retrying...
+```
+
+---
+
+# 🧠 8. UX RULES (IMPORTANT)
+
+## DO NOT:
+
+* show too many buttons at once
+* mix dev tools with user controls
+* expose raw JSON unless expanded
+* stack panels vertically
+
+## DO:
+
+* progressive disclosure (click to expand)
+* single action focus per screen
+* minimize cognitive load
+
+---
+
+# 🚀 9. MAKE IT FEEL “EXPENSIVE”
+
+Add:
+
+* smooth page transitions (Framer Motion)
+* subtle hover lift (translateY -2px)
+* micro-animations on status change
+* loading shimmer states
+* command execution “pulse line”
+
+---
+
+# 🔥 10. FINAL SYSTEM PROMPT (FOR REPLIT AGENT)
+
+Paste this:
+
+> Refactor entire UI into a premium control surface dashboard with 3-column layout (nav / workspace / inspector). Implement dark glassmorphism design system, strict spacing rules, and command-first UX. Remove all prototype styling. Prioritize hierarchy, clarity, and operational feel. Convert dashboard into a live AI command center with Resolve pipeline visibility and real-time status feedback. Use motion for state transitions and ensure all components follow a unified design system.
+
+---
+
+If you want next step, I can take this further into:
+
+* **Apple-level UI polish system (tokens + theme engine)**
+* **Framer Motion animation pack for every component**
+* **Full redesign of your Pipeline UI into a node graph (like Unreal)**
+* or **make it feel like a military-grade AI control console**
+
+Just say: **“make it cinematic”** or **“Unreal level UI”**

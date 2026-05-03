@@ -41,3 +41,8 @@ waitForPort = 5000
 [agent]
 stack = "MOCKUP_JS"
 mockupState = "FULLSTACK"
+
+[userenv]
+
+[userenv.shared]
+STITCH_REPO = "starkidzz8719/stitch-skills"
