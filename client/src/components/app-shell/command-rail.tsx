@@ -1,5 +1,6 @@
 import { useLocation } from "wouter";
 import { useBridgeStore } from "@/lib/bridge-store";
+import { useTestStore } from "@/lib/test-store";
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import {
@@ -51,6 +52,7 @@ const navItems = [
 export function CommandRail() {
   const [location, navigate] = useLocation();
   const { isConnected, bridgeUrl, setBridgeUrl, checkConnection } = useBridgeStore();
+  const { running: testRunning, passed: testPassed, failed: testFailed } = useTestStore();
   const [urlInput, setUrlInput] = useState(bridgeUrl);
 
   useEffect(() => {
@@ -80,6 +82,18 @@ export function CommandRail() {
         </p>
         {navItems.map((item) => {
           const isActive = location === item.path;
+          const isTestSuite = item.path === "/tests";
+          const showBadge = isTestSuite && (testRunning || testPassed > 0 || testFailed > 0);
+          const badgeColor = testRunning
+            ? "#6AA6FF"
+            : testFailed > 0
+            ? "#EF4444"
+            : "#22C55E";
+          const badgeText = testRunning
+            ? `${testPassed}/${testPassed + testFailed}`
+            : testFailed > 0
+            ? `${testPassed}✓ ${testFailed}✗`
+            : `${testPassed}✓`;
           return (
             <motion.button
               key={item.path}
@@ -107,7 +121,26 @@ export function CommandRail() {
                 className="w-4 h-4 shrink-0"
                 style={{ color: isActive ? "#6AA6FF" : "rgba(255,255,255,0.40)" }}
               />
-              <span className="text-sm font-medium">{item.label}</span>
+              <span className="text-sm font-medium flex-1">{item.label}</span>
+              {showBadge && (
+                <span
+                  data-testid="badge-test-run"
+                  className="shrink-0 text-[9px] font-mono font-bold px-1.5 py-0.5 rounded-full flex items-center gap-1"
+                  style={{
+                    backgroundColor: `${badgeColor}20`,
+                    color: badgeColor,
+                    border: `1px solid ${badgeColor}40`,
+                  }}
+                >
+                  {testRunning && (
+                    <span
+                      className="w-1.5 h-1.5 rounded-full animate-pulse"
+                      style={{ backgroundColor: badgeColor }}
+                    />
+                  )}
+                  {badgeText}
+                </span>
+              )}
             </motion.button>
           );
         })}

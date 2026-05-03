@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
+import { useTestStore } from "@/lib/test-store";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -449,6 +450,7 @@ function HistoryPanel({
 // ---------------------------------------------------------------------------
 
 export default function TestsPage() {
+  const { startRun, recordResult, finishRun } = useTestStore();
   const [running, setRunning] = useState(false);
   const [stress, setStress] = useState(false);
   const [bridgeUrl, setBridgeUrl] = useState("");
@@ -532,6 +534,7 @@ export default function TestsPage() {
     setReplayResults(null);
     setSelectedRunId(null);
     setRunning(true);
+    startRun();
 
     const ctrl = new AbortController();
     esRef.current = null;
@@ -558,10 +561,12 @@ export default function TestsPage() {
               const tr = obj as TestResult;
               setCurrentTest(tr.test_id);
               setResults((prev) => [...prev, tr]);
+              recordResult(tr.status);
             } else if (obj.type === "summary") {
               setSummary(obj as Summary);
               setCurrentTest(null);
               setRunning(false);
+              finishRun();
             } else if (obj.type === "stress_start") {
               setStressStarted(true);
             } else if (obj.type === "log" && (obj as LogLine).level === "stderr") {
@@ -569,6 +574,7 @@ export default function TestsPage() {
             } else if (obj.type === "done" || obj.type === "error") {
               setRunning(false);
               setCurrentTest(null);
+              finishRun();
             }
           } catch {
             // non-JSON line — ignore
@@ -586,6 +592,7 @@ export default function TestsPage() {
 
         setRunning(false);
         setCurrentTest(null);
+        finishRun();
         // Refresh history after run completes
         setTimeout(fetchHistory, 500);
       })
@@ -595,6 +602,7 @@ export default function TestsPage() {
         }
         setRunning(false);
         setCurrentTest(null);
+        finishRun();
       });
 
     esRef.current = { abort: () => ctrl.abort() };
