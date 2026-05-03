@@ -17,6 +17,8 @@ import SettingsPage from "@/pages/settings";
 import ResolveOpsPage from "@/pages/resolve-ops";
 import TestsPage from "@/pages/tests";
 import HiggsFieldPage from "@/pages/higgsfield";
+import LandingPage from "@/pages/landing";
+import PricingPage from "@/pages/pricing";
 import { useBridgeStore } from "@/lib/bridge-store";
 
 function AnimatedRoute({ component: Component }: { component: React.ComponentType }) {
@@ -76,10 +78,22 @@ function AppShell() {
 }
 
 function App() {
+  const [location] = useLocation();
+
+  const isMarketingRoute =
+    location === "/landing" || location === "/pricing";
+
   return (
     <QueryClientProvider client={queryClient}>
       <Toaster />
-      <AppShell />
+      {isMarketingRoute ? (
+        <Switch>
+          <Route path="/landing" component={LandingPage} />
+          <Route path="/pricing" component={PricingPage} />
+        </Switch>
+      ) : (
+        <AppShell />
+      )}
     </QueryClientProvider>
   );
 }

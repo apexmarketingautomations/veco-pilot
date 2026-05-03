@@ -54,6 +54,11 @@ The project follows a full-stack TypeScript architecture with a React frontend, 
 - Command execution logs saved to database history
 - 16 default scripts seeded across Fusion, Color, Edit, and Audio contexts
 
+## Marketing Pages (May 3 2026)
+- `/landing` — full marketing landing page: hero with demo mockup, stats bar, 6-feature grid, how-it-works steps, pricing cards, FAQ accordion, final CTA, footer. No app shell (standalone layout).
+- `/pricing` — standalone pricing page: 3-tier cards (Starter $29, Pro $79, Studio $199) with yearly pricing, full feature comparison table, add-ons section, pricing FAQ, CTA. No app shell.
+- `App.tsx` updated: detects `/landing` and `/pricing` routes and renders them without CommandRail/TopBar/InspectorPanel.
+
 ## User Preferences
 
 Preferred communication style: Simple, everyday language.
