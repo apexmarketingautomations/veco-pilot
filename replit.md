@@ -7,6 +7,16 @@ Resolve Bridge is an AI Copilot web interface for DaVinci Resolve. It provides a
 The project follows a full-stack TypeScript architecture with a React frontend, Express backend, and PostgreSQL database.
 
 ## Recent Changes (May 3 2026 — latest)
+- Added Blender integration as a 5th context alongside Fusion/Color/Edit/Audio:
+  - "Blender" tab added to dashboard context switcher (Box icon)
+  - 8 Blender scripts seeded: Add Cube, Add Sphere, Add 3D Text, Metallic Material, Neon Glow Material, 3-Point Light Rig, Render Scene, Clear Scene
+  - Magic Bar Claude AI fully Blender-aware: when in Blender context, Claude uses a separate Blender-specific system prompt with all `blender_*` intents (blender_add_mesh, blender_add_text, blender_set_material, blender_add_light_rig, blender_render, etc.)
+  - New `GET /api/blender/state` route proxies to bridge's `/blender/state` (which proxies to blender_server.py on port 5051)
+  - `local_bridge.py` extended: `/blender/state` and `/blender/execute` proxy routes (forward to port 5051)
+  - New `attached_assets/blender_server.py`: run inside Blender's Scripting panel — starts Flask server on port 5051, exposes all Blender `bpy` operations, thread-safe via `bpy.app.timers`; runs in DEMO mode if `bpy` not available
+  - Bridge execute route detects `blender_*` intents and routes them to `/blender/execute` on the bridge
+
+## Previous Changes (May 3 2026)
 - Wired up Magic Bar AI backend via Anthropic (Claude Haiku):
   - New `POST /api/ai/magic-bar` route in `server/routes.ts` — takes free-text prompt + active context, returns structured `{ intent, params, explanation }` via Claude Haiku (no API key needed, uses Replit AI Integrations billed to credits)
   - Claude system prompt maps natural language to all supported Resolve intents (mask_blur, beauty_mode, apply_look, switch_page, render, etc.)

@@ -14,6 +14,7 @@ import {
   Palette,
   Scissors,
   Music,
+  Box,
 } from "lucide-react";
 import type { PipelineJob } from "@shared/schema";
 
@@ -22,6 +23,7 @@ const contexts = [
   { id: "color", label: "Color", icon: Palette },
   { id: "edit", label: "Edit", icon: Scissors },
   { id: "fairlight", label: "Audio", icon: Music },
+  { id: "blender", label: "Blender", icon: Box },
 ] as const;
 
 function GlassCard({

@@ -136,11 +136,15 @@ export async function registerRoutes(
 
     const { intent, ...params } = req.body;
 
+    // Blender intents route to the Blender sub-bridge on /blender/execute
+    const isBlenderIntent = typeof intent === "string" && intent.startsWith("blender_");
+    const executeEndpoint = isBlenderIntent ? "/blender/execute" : "/execute";
+
     try {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 120000);
 
-      const response = await fetch(`${bridgeUrl}/execute`, {
+      const response = await fetch(`${bridgeUrl}${executeEndpoint}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ intent, ...params }),
@@ -185,7 +189,36 @@ export async function registerRoutes(
       return res.status(400).json({ error: "prompt is required" });
     }
 
-    const SYSTEM = `You are the AI engine for "Resolve Bridge", a DaVinci Resolve automation tool.
+    const isBlender = context === "blender";
+
+    const SYSTEM = isBlender
+      ? `You are the AI engine for "Resolve Bridge" in Blender mode.
+Your job is to translate a user's natural language prompt into a single structured JSON command for the Blender scripting bridge.
+
+Available Blender intents and their params:
+- blender_add_mesh        { type: "cube" | "sphere" | "cylinder" | "plane" | "torus" | "monkey" }
+- blender_add_text        { text: string, extrude: number (0.01-0.2), size: number (0.5-3.0) }
+- blender_set_material    { name: string, color: [r,g,b] (0-1), metallic: number (0-1), roughness: number (0-1), emission?: number }
+- blender_add_light       { type: "POINT" | "SUN" | "SPOT" | "AREA", energy: number, location?: [x,y,z] }
+- blender_add_light_rig   {}  — adds key, fill, and rim lights in one step
+- blender_render          { output_path: string }
+- blender_delete_all      {}  — clears the entire scene
+- blender_apply_modifier  { modifier: "SUBSURF" | "SOLIDIFY" | "BEVEL" | "ARRAY", settings?: object }
+- blender_set_camera      { lens: number (18-200), location?: [x,y,z], look_at?: [x,y,z] }
+- blender_set_background  { color: [r,g,b,a] | "transparent" }
+- blender_export          { format: "fbx" | "obj" | "gltf", path: string }
+- blender_keyframe        { property: string, frame: number, value: number }
+- blender_get_scene_info  {}
+
+Current context: Blender 3D
+
+Rules:
+1. Return ONLY valid JSON — no markdown, no explanation.
+2. Pick the single most appropriate intent.
+3. If nothing matches, use blender_add_mesh with type "cube".
+4. JSON shape: { "intent": string, "params": object, "explanation": string }
+   explanation is a one-sentence human-readable summary of what you chose and why.`
+      : `You are the AI engine for "Resolve Bridge", a DaVinci Resolve automation tool.
 Your job is to translate a user's natural language prompt into a single structured JSON command that the bridge can execute.
 
 Available intents and their params:
@@ -234,8 +267,27 @@ Rules:
       res.json({ intent: parsed.intent, params: parsed.params ?? {}, explanation: parsed.explanation ?? "" });
     } catch (err: any) {
       console.error("[magic-bar] Claude error:", err.message);
-      // Graceful fallback — still works without AI
-      res.json({ intent: "yolo_world", params: { prompt }, explanation: "AI unavailable, using YOLO-World fallback." });
+      // Graceful fallback
+      const fallbackIntent = context === "blender" ? "blender_get_scene_info" : "yolo_world";
+      const fallbackParams = context === "blender" ? {} : { prompt };
+      res.json({ intent: fallbackIntent, params: fallbackParams, explanation: "AI unavailable, using fallback." });
+    }
+  });
+
+  // --- BLENDER PROXY ---
+  app.get("/api/blender/state", async (_req, res) => {
+    const settings = await storage.getBridgeSettings();
+    const bridgeUrl = settings.bridgeUrl;
+    if (!bridgeUrl) return res.json({ connected: false });
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 4000);
+      const response = await fetch(`${bridgeUrl}/blender/state`, { signal: controller.signal });
+      clearTimeout(timeout);
+      const data = await response.json();
+      res.json({ connected: true, ...data });
+    } catch {
+      res.json({ connected: false });
     }
   });
 

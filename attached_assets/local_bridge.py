@@ -715,6 +715,47 @@ def pipeline_watcher_stop():
 
 
 # =============================================================================
+# BLENDER BRIDGE PROXY
+# Proxies /blender/* requests to the blender_server.py running on port 5051.
+# To use: open Blender → Scripting panel → run blender_server.py first.
+# =============================================================================
+
+import urllib.request as _urllib_req
+import urllib.error as _urllib_err
+
+BLENDER_SERVER_URL = "http://localhost:5051"
+
+
+def _blender_proxy(path, method="GET", body=None):
+    url = BLENDER_SERVER_URL + path
+    data = json.dumps(body).encode() if body else None
+    headers = {"Content-Type": "application/json"} if data else {}
+    try:
+        req = _urllib_req.Request(url, data=data, headers=headers, method=method)
+        with _urllib_req.urlopen(req, timeout=10) as resp:
+            return json.loads(resp.read().decode()), None
+    except _urllib_err.URLError as e:
+        return None, str(e)
+
+
+@app.route('/blender/state', methods=['GET'])
+def blender_state_proxy():
+    data, err = _blender_proxy("/blender/state")
+    if err:
+        return jsonify({"connected": False, "error": "Blender server not running. Open Blender, load blender_server.py, and click Run Script."})
+    return jsonify(data)
+
+
+@app.route('/blender/execute', methods=['POST'])
+def blender_execute_proxy():
+    body = request.json or {}
+    data, err = _blender_proxy("/blender/execute", method="POST", body=body)
+    if err:
+        return jsonify({"status": "error", "message": f"Blender server unreachable: {err}. Make sure blender_server.py is running inside Blender."}), 502
+    return jsonify(data)
+
+
+# =============================================================================
 # MAIN
 # =============================================================================
 if __name__ == "__main__":

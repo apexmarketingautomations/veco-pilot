@@ -5,10 +5,10 @@ import { queryClient } from "./queryClient";
 interface BridgeState {
   bridgeUrl: string;
   isConnected: boolean;
-  context: "fusion" | "color" | "edit" | "fairlight";
+  context: "fusion" | "color" | "edit" | "fairlight" | "blender";
   setBridgeUrl: (url: string) => void;
   setIsConnected: (status: boolean) => void;
-  setContext: (context: "fusion" | "color" | "edit" | "fairlight") => void;
+  setContext: (context: "fusion" | "color" | "edit" | "fairlight" | "blender") => void;
   checkConnection: () => Promise<boolean>;
   initialize: () => void;
   executeCommand: (intent: string, params?: any, prompt?: string) => Promise<any>;
