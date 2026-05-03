@@ -9,6 +9,7 @@ import { InspectorPanel } from "@/components/app-shell/inspector-panel";
 import Dashboard from "@/pages/dashboard";
 import PipelinePage from "@/pages/pipeline";
 import GithubSkillsPage from "@/pages/github-skills";
+import FaceSwapPage from "@/pages/face-swap";
 import NotFound from "@/pages/not-found";
 import AnalyticsPage from "@/pages/analytics";
 import SettingsPage from "@/pages/settings";
@@ -36,6 +37,7 @@ function AppRouter() {
         <Route path="/" component={() => <AnimatedRoute component={Dashboard} />} />
         <Route path="/pipeline" component={() => <AnimatedRoute component={PipelinePage} />} />
         <Route path="/skills" component={() => <AnimatedRoute component={GithubSkillsPage} />} />
+        <Route path="/face-swap" component={() => <AnimatedRoute component={FaceSwapPage} />} />
         <Route path="/resolve-ops" component={() => <AnimatedRoute component={ResolveOpsPage} />} />
         <Route path="/analytics" component={() => <AnimatedRoute component={AnalyticsPage} />} />
         <Route path="/settings" component={() => <AnimatedRoute component={SettingsPage} />} />

@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertScriptSchema, insertCommandHistorySchema, insertBridgeSettingsSchema, insertPipelineJobSchema } from "@shared/schema";
+import { insertScriptSchema, insertCommandHistorySchema, insertBridgeSettingsSchema, insertPipelineJobSchema, insertFaceSwapJobSchema } from "@shared/schema";
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
@@ -399,6 +399,73 @@ export async function registerRoutes(
     } catch (err: any) {
       res.status(502).json({ message: `Bridge unreachable: ${err.message}` });
     }
+  });
+
+  // --- FACE SWAP ---
+
+  app.get("/api/face-swap/jobs", async (req, res) => {
+    const limit = req.query.limit ? parseInt(req.query.limit as string) : 50;
+    const jobs = await storage.listFaceSwapJobs(limit);
+    res.json(jobs);
+  });
+
+  app.post("/api/face-swap/trigger", async (req, res) => {
+    const { sourcePath, targetPath, options } = req.body;
+    if (!sourcePath || !targetPath) {
+      return res.status(400).json({ message: "sourcePath and targetPath are required" });
+    }
+
+    const settings = await storage.getBridgeSettings();
+    const bridgeUrl = settings.bridgeUrl;
+
+    const job = await storage.createFaceSwapJob({
+      sourcePath,
+      targetPath,
+      status: "pending",
+      options: JSON.stringify(options || {}),
+    });
+
+    if (!bridgeUrl) {
+      await storage.updateFaceSwapJob(job.id, { status: "failed", error: "No bridge URL configured" });
+      return res.status(400).json({ message: "No bridge URL configured" });
+    }
+
+    // Fire-and-forget: proxy to bridge, update DB on completion
+    (async () => {
+      try {
+        await storage.updateFaceSwapJob(job.id, { status: "running" });
+
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 600000); // 10 min
+
+        const response = await fetch(`${bridgeUrl}/face-swap/trigger`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ source_path: sourcePath, target_path: targetPath, options: options || {}, job_id: job.id }),
+          signal: controller.signal,
+        });
+
+        clearTimeout(timeout);
+        const data = await response.json();
+
+        if (data.success) {
+          await storage.updateFaceSwapJob(job.id, {
+            status: "done",
+            outputPath: data.output_path || null,
+          });
+        } else {
+          await storage.updateFaceSwapJob(job.id, {
+            status: "failed",
+            error: data.error || "Face swap failed",
+          });
+        }
+      } catch (err: any) {
+        const error = err.name === "AbortError" ? "Timed out after 10 minutes" : err.message;
+        await storage.updateFaceSwapJob(job.id, { status: "failed", error });
+      }
+    })();
+
+    res.status(201).json(job);
   });
 
   // --- GITHUB SKILLS ---

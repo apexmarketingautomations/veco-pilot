@@ -9,6 +9,7 @@ import {
   Settings,
   Cpu,
   Link2,
+  UserRound,
 } from "lucide-react";
 
 function PulseDot({ status }: { status: "online" | "degraded" | "offline" }) {
@@ -37,6 +38,7 @@ function PulseDot({ status }: { status: "online" | "degraded" | "offline" }) {
 const navItems = [
   { path: "/", label: "Live Control", icon: LayoutDashboard, testId: "nav-live-control" },
   { path: "/pipeline", label: "Pipeline Studio", icon: GitBranch, testId: "nav-pipeline-studio" },
+  { path: "/face-swap", label: "Face Swap", icon: UserRound, testId: "nav-face-swap" },
   { path: "/resolve-ops", label: "Resolve Ops", icon: Cpu, testId: "nav-resolve-ops" },
   { path: "/analytics", label: "Analytics", icon: Activity, testId: "nav-analytics" },
   { path: "/settings", label: "Settings", icon: Settings, testId: "nav-settings" },

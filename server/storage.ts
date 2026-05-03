@@ -4,7 +4,8 @@ import {
   type BridgeSettings, type InsertBridgeSettings,
   type PipelineJob, type InsertPipelineJob,
   type PipelineEvent, type InsertPipelineEvent,
-  scripts, commandHistory, bridgeSettings, pipelineJobs, pipelineEvents
+  type FaceSwapJob, type InsertFaceSwapJob,
+  scripts, commandHistory, bridgeSettings, pipelineJobs, pipelineEvents, faceSwapJobs
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, ilike, or } from "drizzle-orm";
@@ -33,6 +34,10 @@ export interface IStorage {
   getPipelineEvents(jobId: string): Promise<PipelineEvent[]>;
   createPipelineEvent(event: InsertPipelineEvent): Promise<PipelineEvent>;
   clearPipelineJobs(): Promise<void>;
+
+  listFaceSwapJobs(limit?: number): Promise<FaceSwapJob[]>;
+  createFaceSwapJob(job: InsertFaceSwapJob): Promise<FaceSwapJob>;
+  updateFaceSwapJob(id: string, data: Partial<InsertFaceSwapJob>): Promise<FaceSwapJob | undefined>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -143,6 +148,20 @@ export class DatabaseStorage implements IStorage {
   async clearPipelineJobs(): Promise<void> {
     await db.delete(pipelineEvents);
     await db.delete(pipelineJobs);
+  }
+
+  async listFaceSwapJobs(limit = 50): Promise<FaceSwapJob[]> {
+    return db.select().from(faceSwapJobs).orderBy(desc(faceSwapJobs.createdAt)).limit(limit);
+  }
+
+  async createFaceSwapJob(job: InsertFaceSwapJob): Promise<FaceSwapJob> {
+    const [created] = await db.insert(faceSwapJobs).values(job).returning();
+    return created;
+  }
+
+  async updateFaceSwapJob(id: string, data: Partial<InsertFaceSwapJob>): Promise<FaceSwapJob | undefined> {
+    const [updated] = await db.update(faceSwapJobs).set(data).where(eq(faceSwapJobs.id, id)).returning();
+    return updated;
   }
 }
 

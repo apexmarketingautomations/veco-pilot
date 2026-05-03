@@ -59,11 +59,24 @@ export const pipelineEvents = pgTable("pipeline_events", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+// Face Swap jobs — dispatched to local bridge running FaceFusion
+export const faceSwapJobs = pgTable("face_swap_jobs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  status: text("status").notNull().default("pending"), // pending | running | done | failed
+  sourcePath: text("source_path").notNull(),
+  targetPath: text("target_path").notNull(),
+  outputPath: text("output_path"),
+  options: text("options").default("{}"), // JSON: { faceSelectorMode, faceEnhancer, outputQuality, processorModel }
+  error: text("error"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
 export const insertScriptSchema = createInsertSchema(scripts).omit({ id: true });
 export const insertCommandHistorySchema = createInsertSchema(commandHistory).omit({ id: true, createdAt: true });
 export const insertBridgeSettingsSchema = createInsertSchema(bridgeSettings).omit({ id: true });
 export const insertPipelineJobSchema = createInsertSchema(pipelineJobs).omit({ id: true, createdAt: true, completedAt: true });
 export const insertPipelineEventSchema = createInsertSchema(pipelineEvents).omit({ id: true, createdAt: true });
+export const insertFaceSwapJobSchema = createInsertSchema(faceSwapJobs).omit({ id: true, createdAt: true });
 
 export type InsertScript = z.infer<typeof insertScriptSchema>;
 export type Script = typeof scripts.$inferSelect;
@@ -79,3 +92,6 @@ export type PipelineJob = typeof pipelineJobs.$inferSelect;
 
 export type InsertPipelineEvent = z.infer<typeof insertPipelineEventSchema>;
 export type PipelineEvent = typeof pipelineEvents.$inferSelect;
+
+export type InsertFaceSwapJob = z.infer<typeof insertFaceSwapJobSchema>;
+export type FaceSwapJob = typeof faceSwapJobs.$inferSelect;
