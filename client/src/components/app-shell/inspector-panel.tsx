@@ -1,14 +1,11 @@
-import { useState } from "react";
 import { useBridgeStore, LogEntry } from "@/lib/bridge-store";
 import { useQuery } from "@tanstack/react-query";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import { format } from "date-fns";
-import { CheckCircle2, XCircle, Info, ChevronDown, ChevronRight, Trash2, Terminal } from "lucide-react";
+import { CheckCircle2, XCircle, Info, Trash2, Terminal } from "lucide-react";
 
 function LogBlock({ log }: { log: LogEntry }) {
-  const [expanded, setExpanded] = useState(false);
-
   const icon =
     log.type === "success" ? (
       <CheckCircle2 className="w-3.5 h-3.5" style={{ color: "#22C55E" }} />
@@ -17,17 +14,6 @@ function LogBlock({ log }: { log: LogEntry }) {
     ) : (
       <Info className="w-3.5 h-3.5" style={{ color: "#6AA6FF" }} />
     );
-
-  const isJson =
-    log.message.includes("{") || log.message.includes("[");
-  let summary = log.message;
-  let rawJson: string | null = null;
-
-  if (isJson) {
-    const jsonStart = log.message.search(/[\[{]/);
-    summary = log.message.substring(0, jsonStart).trim() || log.message.substring(0, 60);
-    rawJson = log.message.substring(jsonStart);
-  }
 
   return (
     <motion.div
@@ -46,7 +32,7 @@ function LogBlock({ log }: { log: LogEntry }) {
             className="text-xs leading-snug break-words"
             style={{ color: "rgba(255,255,255,0.80)" }}
           >
-            {summary}
+            {log.message}
           </p>
           <p
             className="text-[10px] font-mono mt-0.5"
@@ -55,41 +41,7 @@ function LogBlock({ log }: { log: LogEntry }) {
             {format(log.timestamp, "HH:mm:ss")}
           </p>
         </div>
-        {rawJson && (
-          <button
-            onClick={() => setExpanded((v) => !v)}
-            className="shrink-0 mt-0.5"
-            data-testid={`btn-expand-log-${log.id}`}
-          >
-            {expanded ? (
-              <ChevronDown className="w-3 h-3" style={{ color: "rgba(255,255,255,0.35)" }} />
-            ) : (
-              <ChevronRight className="w-3 h-3" style={{ color: "rgba(255,255,255,0.35)" }} />
-            )}
-          </button>
-        )}
       </div>
-
-      <AnimatePresence>
-        {expanded && rawJson && (
-          <motion.pre
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            className="text-[10px] font-mono overflow-x-auto rounded p-2"
-            style={{
-              backgroundColor: "rgba(0,0,0,0.4)",
-              color: "#6AA6FF",
-              overflowY: "hidden",
-            }}
-          >
-            {(() => {
-              try { return JSON.stringify(JSON.parse(rawJson), null, 2); }
-              catch { return rawJson; }
-            })()}
-          </motion.pre>
-        )}
-      </AnimatePresence>
     </motion.div>
   );
 }
