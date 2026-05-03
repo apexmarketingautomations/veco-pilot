@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useBridgeStore } from "@/lib/bridge-store";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -11,21 +11,6 @@ export function BridgeConnection() {
   const { bridgeUrl, setBridgeUrl, isConnected, checkConnection } = useBridgeStore();
   const [isChecking, setIsChecking] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-
-  useEffect(() => {
-    if (!loaded) {
-      fetch("/api/settings")
-        .then(res => res.json())
-        .then(data => {
-          if (data.bridgeUrl) {
-            setBridgeUrl(data.bridgeUrl);
-          }
-          setLoaded(true);
-        })
-        .catch(() => setLoaded(true));
-    }
-  }, [loaded, setBridgeUrl]);
 
   const handleConnect = async () => {
     setIsChecking(true);

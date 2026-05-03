@@ -3,6 +3,7 @@ import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { AnimatePresence, motion } from "framer-motion";
+import { useEffect } from "react";
 import { TopBar } from "@/components/app-shell/top-bar";
 import { CommandRail } from "@/components/app-shell/command-rail";
 import { InspectorPanel } from "@/components/app-shell/inspector-panel";
@@ -14,6 +15,7 @@ import NotFound from "@/pages/not-found";
 import AnalyticsPage from "@/pages/analytics";
 import SettingsPage from "@/pages/settings";
 import ResolveOpsPage from "@/pages/resolve-ops";
+import { useBridgeStore } from "@/lib/bridge-store";
 
 function AnimatedRoute({ component: Component }: { component: React.ComponentType }) {
   return (
@@ -48,6 +50,12 @@ function AppRouter() {
 }
 
 function AppShell() {
+  const initialize = useBridgeStore((s) => s.initialize);
+
+  useEffect(() => {
+    initialize();
+  }, []);
+
   return (
     <div
       className="flex flex-col h-screen overflow-hidden"

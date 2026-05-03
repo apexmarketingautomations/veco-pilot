@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { persist } from "zustand/middleware";
 import { queryClient } from "./queryClient";
 
 interface BridgeState {
@@ -9,6 +10,7 @@ interface BridgeState {
   setIsConnected: (status: boolean) => void;
   setContext: (context: "fusion" | "color" | "edit" | "fairlight") => void;
   checkConnection: () => Promise<boolean>;
+  initialize: () => void;
   executeCommand: (intent: string, params?: any, prompt?: string) => Promise<any>;
   logs: LogEntry[];
   addLog: (message: string, type?: "info" | "success" | "error") => void;
@@ -22,94 +24,109 @@ export interface LogEntry {
   type: "info" | "success" | "error";
 }
 
-export const useBridgeStore = create<BridgeState>()((set, get) => ({
-  bridgeUrl: "",
-  isConnected: false,
-  context: "fusion",
-  logs: [],
+export const useBridgeStore = create<BridgeState>()(
+  persist(
+    (set, get) => ({
+      bridgeUrl: "",
+      isConnected: false,
+      context: "fusion",
+      logs: [],
 
-  setBridgeUrl: (url: string) => set({ bridgeUrl: url }),
-  setIsConnected: (status: boolean) => set({ isConnected: status }),
-  setContext: (context) => set({ context }),
+      setBridgeUrl: (url: string) => set({ bridgeUrl: url }),
+      setIsConnected: (status: boolean) => set({ isConnected: status }),
+      setContext: (context) => set({ context }),
 
-  addLog: (message: string, type: "info" | "success" | "error" = "info") => {
-    const entry: LogEntry = {
-      id: Math.random().toString(36).substring(7),
-      timestamp: Date.now(),
-      message,
-      type,
-    };
-    set((state) => ({ logs: [entry, ...state.logs].slice(0, 100) }));
-  },
+      initialize: () => {
+        const { bridgeUrl, checkConnection } = get();
+        if (bridgeUrl) {
+          checkConnection();
+        }
+      },
 
-  clearLogs: () => {
-    set({ logs: [] });
-    fetch("/api/history", { method: "DELETE" }).catch(() => {});
-    queryClient.invalidateQueries({ queryKey: ["/api/history"] });
-  },
+      addLog: (message: string, type: "info" | "success" | "error" = "info") => {
+        const entry: LogEntry = {
+          id: Math.random().toString(36).substring(7),
+          timestamp: Date.now(),
+          message,
+          type,
+        };
+        set((state) => ({ logs: [entry, ...state.logs].slice(0, 100) }));
+      },
 
-  checkConnection: async () => {
-    const { bridgeUrl, addLog, setIsConnected } = get();
-    try {
-      addLog(`Checking connection to ${bridgeUrl}...`, "info");
-      if (!bridgeUrl) throw new Error("No bridge URL configured");
+      clearLogs: () => {
+        set({ logs: [] });
+        fetch("/api/history", { method: "DELETE" }).catch(() => {});
+        queryClient.invalidateQueries({ queryKey: ["/api/history"] });
+      },
 
-      await fetch("/api/settings", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ bridgeUrl, defaultContext: get().context }),
-      });
+      checkConnection: async () => {
+        const { bridgeUrl, addLog, setIsConnected } = get();
+        try {
+          addLog(`Checking connection to ${bridgeUrl}...`, "info");
+          if (!bridgeUrl) throw new Error("No bridge URL configured");
 
-      const res = await fetch("/api/bridge/health");
-      const data = await res.json();
+          await fetch("/api/settings", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ bridgeUrl, defaultContext: get().context }),
+          });
 
-      if (data.status === "online") {
-        setIsConnected(true);
-        const resolveStatus = data.resolve_connected ? "Resolve connected" : "Demo mode";
-        addLog(`Bridge online (${resolveStatus}).`, "success");
-        return true;
-      } else {
-        throw new Error(data.message || "Bridge offline");
-      }
-    } catch (err) {
-      setIsConnected(false);
-      addLog(`Connection failed: ${(err as Error).message}`, "error");
-      return false;
+          const res = await fetch("/api/bridge/health");
+          const data = await res.json();
+
+          if (data.status === "online") {
+            setIsConnected(true);
+            const resolveStatus = data.resolve_connected ? "Resolve connected" : "Demo mode";
+            addLog(`Bridge online (${resolveStatus}).`, "success");
+            return true;
+          } else {
+            throw new Error(data.message || "Bridge offline");
+          }
+        } catch (err) {
+          setIsConnected(false);
+          addLog(`Connection failed: ${(err as Error).message}`, "error");
+          return false;
+        }
+      },
+
+      executeCommand: async (intent: string, params: any = {}, prompt?: string) => {
+        const { addLog, isConnected } = get();
+        const payload = { intent, ...params, ...(prompt ? { prompt } : {}) };
+
+        addLog(`Sending: ${intent} ${JSON.stringify(params)}`, "info");
+
+        if (!isConnected) {
+          addLog("Not connected to bridge. Configure your Ngrok URL first.", "error");
+          return { status: "error", message: "Not connected" };
+        }
+
+        try {
+          const res = await fetch("/api/bridge/execute", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+
+          const data = await res.json();
+          queryClient.invalidateQueries({ queryKey: ["/api/history"] });
+
+          if (data.status === "success") {
+            addLog(data.message, "success");
+          } else {
+            addLog(`Error: ${data.message}`, "error");
+          }
+
+          return data;
+        } catch (err) {
+          const errMsg = `Bridge request failed: ${(err as Error).message}`;
+          addLog(errMsg, "error");
+          return { status: "error", message: errMsg };
+        }
+      },
+    }),
+    {
+      name: "bridge-store",
+      partialize: (state) => ({ bridgeUrl: state.bridgeUrl, context: state.context }),
     }
-  },
-
-  executeCommand: async (intent: string, params: any = {}, prompt?: string) => {
-    const { addLog, isConnected } = get();
-    const payload = { intent, ...params, ...(prompt ? { prompt } : {}) };
-
-    addLog(`Sending: ${intent} ${JSON.stringify(params)}`, "info");
-
-    if (!isConnected) {
-      addLog("Not connected to bridge. Configure your Ngrok URL first.", "error");
-      return { status: "error", message: "Not connected" };
-    }
-
-    try {
-      const res = await fetch("/api/bridge/execute", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      const data = await res.json();
-      queryClient.invalidateQueries({ queryKey: ["/api/history"] });
-
-      if (data.status === "success") {
-        addLog(data.message, "success");
-      } else {
-        addLog(`Error: ${data.message}`, "error");
-      }
-
-      return data;
-    } catch (err) {
-      const errMsg = `Bridge request failed: ${(err as Error).message}`;
-      addLog(errMsg, "error");
-      return { status: "error", message: errMsg };
-    }
-  },
-}));
+  )
+);
