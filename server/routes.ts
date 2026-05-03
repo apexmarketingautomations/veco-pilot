@@ -2,6 +2,37 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { insertScriptSchema, insertCommandHistorySchema, insertBridgeSettingsSchema, insertPipelineJobSchema } from "@shared/schema";
+import crypto from "crypto";
+import fs from "fs";
+import path from "path";
+
+const GITHUB_REPO = process.env.STITCH_REPO || "starkidzz8719/stitch-skills";
+const GITHUB_SECRET = process.env.STITCH_CALLBACK_SECRET || "";
+const SKILLS_DIR = path.join(process.cwd(), "attached_assets");
+
+let webhookLastPing: string | null = null;
+
+async function githubApiGet(endpoint: string): Promise<any> {
+  const resp = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/${endpoint}`, {
+    headers: {
+      "Accept": "application/vnd.github+json",
+      "User-Agent": "resolve-bridge",
+    },
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!resp.ok) throw new Error(`GitHub API error: ${resp.status}`);
+  return resp.json();
+}
+
+function verifyGithubSignature(payload: string, signature: string): boolean {
+  if (!GITHUB_SECRET) return true;
+  const expected = "sha256=" + crypto.createHmac("sha256", GITHUB_SECRET).update(payload).digest("hex");
+  try {
+    return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signature));
+  } catch {
+    return false;
+  }
+}
 
 export async function registerRoutes(
   httpServer: Server,
@@ -368,6 +399,165 @@ export async function registerRoutes(
     } catch (err: any) {
       res.status(502).json({ message: `Bridge unreachable: ${err.message}` });
     }
+  });
+
+  // --- GITHUB SKILLS ---
+
+  // List all files in the repo root
+  app.get("/api/github/skills", async (_req, res) => {
+    try {
+      const contents = await githubApiGet("contents");
+      res.json(contents);
+    } catch (err: any) {
+      res.status(502).json({ message: err.message });
+    }
+  });
+
+  // Get a single file's content (decoded from base64)
+  app.get("/api/github/file", async (req, res) => {
+    const filePath = req.query.path as string;
+    if (!filePath) return res.status(400).json({ message: "path is required" });
+    try {
+      const data = await githubApiGet(`contents/${filePath}`);
+      const content = data.encoding === "base64"
+        ? Buffer.from(data.content, "base64").toString("utf-8")
+        : data.content;
+      res.json({ content, name: data.name, size: data.size });
+    } catch (err: any) {
+      res.status(502).json({ message: err.message });
+    }
+  });
+
+  // Sync all .py files from repo into attached_assets/
+  app.post("/api/github/sync", async (_req, res) => {
+    const synced: string[] = [];
+    const failed: string[] = [];
+    const skipped: string[] = [];
+
+    try {
+      const contents = await githubApiGet("contents");
+      const pyFiles = contents.filter((f: any) => f.type === "file" && f.name.endsWith(".py"));
+
+      for (const file of pyFiles) {
+        try {
+          const data = await githubApiGet(`contents/${file.path}`);
+          const content = Buffer.from(data.content, "base64").toString("utf-8");
+          const dest = path.join(SKILLS_DIR, file.name);
+          fs.writeFileSync(dest, content, "utf-8");
+          synced.push(file.name);
+        } catch {
+          failed.push(file.name);
+        }
+      }
+
+      res.json({ synced, failed, skipped });
+    } catch (err: any) {
+      res.status(502).json({ message: err.message, synced, failed, skipped });
+    }
+  });
+
+  // Sync a single file by path
+  app.post("/api/github/sync/:filePath", async (req, res) => {
+    const filePath = req.params.filePath;
+    try {
+      const data = await githubApiGet(`contents/${filePath}`);
+      const content = Buffer.from(data.content, "base64").toString("utf-8");
+      const dest = path.join(SKILLS_DIR, path.basename(filePath));
+      fs.writeFileSync(dest, content, "utf-8");
+      res.json({ synced: [path.basename(filePath)], failed: [], skipped: [] });
+    } catch (err: any) {
+      res.status(502).json({ message: err.message });
+    }
+  });
+
+  // Webhook status
+  app.get("/api/github/webhook/status", (_req, res) => {
+    res.json({
+      enabled: !!GITHUB_SECRET,
+      repo: GITHUB_REPO,
+      events: ["push"],
+      lastPing: webhookLastPing,
+    });
+  });
+
+  // GitHub webhook receiver
+  // Handles: ping, push
+  // On push: syncs .py files, optionally triggers pipeline if commit message contains [pipeline]
+  app.post("/api/github/webhook", async (req, res) => {
+    const signature = req.headers["x-hub-signature-256"] as string || "";
+    const event = req.headers["x-github-event"] as string || "";
+    const rawBody = JSON.stringify(req.body);
+
+    if (GITHUB_SECRET && !verifyGithubSignature(rawBody, signature)) {
+      return res.status(401).json({ message: "Invalid signature" });
+    }
+
+    // Ping event — GitHub sends this when the webhook is first set up
+    if (event === "ping") {
+      webhookLastPing = new Date().toISOString();
+      console.log("[github webhook] ping received from", GITHUB_REPO);
+      return res.json({ message: "pong" });
+    }
+
+    if (event === "push") {
+      webhookLastPing = new Date().toISOString();
+      const payload = req.body;
+      const commitMessage: string = payload?.head_commit?.message || "";
+      const pusher = payload?.pusher?.name || "unknown";
+      console.log(`[github webhook] push from ${pusher}: ${commitMessage.slice(0, 80)}`);
+
+      // 1. Auto-sync all .py files from the repo
+      const synced: string[] = [];
+      const failed: string[] = [];
+      try {
+        const contents = await githubApiGet("contents");
+        const pyFiles = contents.filter((f: any) => f.type === "file" && f.name.endsWith(".py"));
+        for (const file of pyFiles) {
+          try {
+            const data = await githubApiGet(`contents/${file.path}`);
+            const content = Buffer.from(data.content, "base64").toString("utf-8");
+            fs.writeFileSync(path.join(SKILLS_DIR, file.name), content, "utf-8");
+            synced.push(file.name);
+          } catch {
+            failed.push(file.name);
+          }
+        }
+        console.log(`[github webhook] synced: ${synced.join(", ")}`);
+      } catch (err: any) {
+        console.error("[github webhook] sync error:", err.message);
+      }
+
+      // 2. If commit message contains [pipeline], trigger a pipeline job
+      if (commitMessage.toLowerCase().includes("[pipeline]")) {
+        const title = commitMessage.replace("[pipeline]", "").trim() || "GitHub Push Render";
+        try {
+          const job = await storage.createPipelineJob({ title, composition: "HelloWorld", status: "pending", progress: 0 });
+          const settings = await storage.getBridgeSettings();
+          if (settings.bridgeUrl) {
+            fetch(`${settings.bridgeUrl}/pipeline/trigger`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ title, job_id: job.id }),
+            }).catch(() => {});
+          }
+          console.log(`[github webhook] pipeline triggered: ${title}`);
+        } catch (err: any) {
+          console.error("[github webhook] pipeline trigger error:", err.message);
+        }
+      }
+
+      // 3. Reload skills — invalidation happens naturally via client polling
+      // 4. Signal handled — client will refetch /api/github/skills on next poll
+
+      return res.json({
+        message: "Push processed",
+        synced,
+        failed,
+        pipeline_triggered: commitMessage.toLowerCase().includes("[pipeline]"),
+      });
+    }
+
+    res.json({ message: `Event '${event}' received but not handled` });
   });
 
   return httpServer;

@@ -14,6 +14,7 @@ import {
   Menu,
   GitBranch,
   LayoutDashboard,
+  Github,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
@@ -77,6 +78,14 @@ export default function Dashboard() {
               >
                 <GitBranch className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Pipeline</span>
+              </button>
+              <button
+                data-testid="nav-skills"
+                onClick={() => navigate("/skills")}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-background/50 transition-all"
+              >
+                <Github className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Skills</span>
               </button>
             </div>
           </div>
