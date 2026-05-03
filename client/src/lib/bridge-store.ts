@@ -93,7 +93,10 @@ export const useBridgeStore = create<BridgeState>()(
         const { addLog, isConnected } = get();
         const payload = { intent, ...params, ...(prompt ? { prompt } : {}) };
 
-        addLog(`Sending: ${intent} ${JSON.stringify(params)}`, "info");
+        const paramsStr = Object.keys(params).length > 0
+          ? ` — ${Object.entries(params).map(([k, v]) => `${k}: ${Array.isArray(v) ? `[${v.join(", ")}]` : v}`).join(", ")}`
+          : "";
+        addLog(`Sending: ${intent}${paramsStr}`, "info");
 
         if (!isConnected) {
           addLog("Not connected to bridge. Configure your Ngrok URL first.", "error");
