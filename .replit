@@ -46,3 +46,7 @@ mockupState = "FULLSTACK"
 
 [userenv.shared]
 STITCH_REPO = "starkidzz8719/stitch-skills"
+
+[postMerge]
+path = "scripts/post-merge.sh"
+timeoutMs = 120000
