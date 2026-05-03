@@ -71,6 +71,36 @@ export const faceSwapJobs = pgTable("face_swap_jobs", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+// Test run history — stores each test run's summary + per-test results
+export const testRuns = pgTable("test_runs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  stress: boolean("stress").default(false),
+  total: integer("total").notNull(),
+  passed: integer("passed").notNull(),
+  failed: integer("failed").notNull(),
+  avgLatencyMs: integer("avg_latency_ms"),
+  criticalFailures: text("critical_failures").array().default(sql`'{}'`),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const testResults = pgTable("test_results", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  runId: varchar("run_id").notNull(),
+  testId: text("test_id").notNull(),
+  name: text("name").notNull(),
+  status: text("status").notNull(), // PASS | FAIL
+  durationMs: integer("duration_ms").notNull(),
+  message: text("message").notNull().default(""),
+});
+
+export const insertTestRunSchema = createInsertSchema(testRuns).omit({ id: true, createdAt: true });
+export const insertTestResultSchema = createInsertSchema(testResults).omit({ id: true });
+
+export type InsertTestRun = z.infer<typeof insertTestRunSchema>;
+export type TestRun = typeof testRuns.$inferSelect;
+export type InsertTestResult = z.infer<typeof insertTestResultSchema>;
+export type TestResult2 = typeof testResults.$inferSelect;
+
 export const insertScriptSchema = createInsertSchema(scripts).omit({ id: true });
 export const insertCommandHistorySchema = createInsertSchema(commandHistory).omit({ id: true, createdAt: true });
 export const insertBridgeSettingsSchema = createInsertSchema(bridgeSettings).omit({ id: true });

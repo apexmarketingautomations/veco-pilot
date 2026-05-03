@@ -5,7 +5,10 @@ import {
   type PipelineJob, type InsertPipelineJob,
   type PipelineEvent, type InsertPipelineEvent,
   type FaceSwapJob, type InsertFaceSwapJob,
-  scripts, commandHistory, bridgeSettings, pipelineJobs, pipelineEvents, faceSwapJobs
+  type TestRun, type InsertTestRun,
+  type TestResult2, type InsertTestResult,
+  scripts, commandHistory, bridgeSettings, pipelineJobs, pipelineEvents, faceSwapJobs,
+  testRuns, testResults,
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, ilike, or } from "drizzle-orm";
@@ -38,6 +41,10 @@ export interface IStorage {
   listFaceSwapJobs(limit?: number): Promise<FaceSwapJob[]>;
   createFaceSwapJob(job: InsertFaceSwapJob): Promise<FaceSwapJob>;
   updateFaceSwapJob(id: string, data: Partial<InsertFaceSwapJob>): Promise<FaceSwapJob | undefined>;
+
+  listTestRuns(limit?: number): Promise<TestRun[]>;
+  saveTestRun(run: InsertTestRun, results: InsertTestResult[]): Promise<TestRun>;
+  getTestResults(runId: string): Promise<TestResult2[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -162,6 +169,27 @@ export class DatabaseStorage implements IStorage {
   async updateFaceSwapJob(id: string, data: Partial<InsertFaceSwapJob>): Promise<FaceSwapJob | undefined> {
     const [updated] = await db.update(faceSwapJobs).set(data).where(eq(faceSwapJobs.id, id)).returning();
     return updated;
+  }
+
+  async listTestRuns(limit = 50): Promise<TestRun[]> {
+    return db.select().from(testRuns).orderBy(desc(testRuns.createdAt)).limit(limit);
+  }
+
+  async saveTestRun(run: InsertTestRun, results: InsertTestResult[]): Promise<TestRun> {
+    return db.transaction(async (tx) => {
+      const [created] = await tx.insert(testRuns).values(run).returning();
+      if (results.length > 0) {
+        const withRunId = results.map((r) => ({ ...r, runId: created.id }));
+        await tx.insert(testResults).values(withRunId);
+      }
+      return created;
+    });
+  }
+
+  async getTestResults(runId: string): Promise<TestResult2[]> {
+    return db.select().from(testResults)
+      .where(eq(testResults.runId, runId))
+      .orderBy(testResults.testId);
   }
 }
 

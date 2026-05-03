@@ -739,6 +739,19 @@ Rules:
 
   // --- TEST RUNNER (SSE) ---
 
+  // Fetch test run history
+  app.get("/api/tests/runs", async (req, res) => {
+    const limit = req.query.limit ? parseInt(req.query.limit as string) : 20;
+    const runs = await storage.listTestRuns(limit);
+    res.json(runs);
+  });
+
+  // Fetch individual run results for replay
+  app.get("/api/tests/runs/:id", async (req, res) => {
+    const results = await storage.getTestResults(req.params.id);
+    res.json(results);
+  });
+
   app.post("/api/tests/run", async (req, res) => {
     const settings = await storage.getBridgeSettings();
     const bridgeUrl = settings.bridgeUrl || "http://localhost:5050";
@@ -769,6 +782,33 @@ Rules:
     };
 
     let buffer = "";
+    const collectedResults: Array<{ testId: string; name: string; status: string; durationMs: number; message: string }> = [];
+    let collectedSummary: { total: number; passed: number; failed: number; avg_latency_ms: number | null; critical_failures: string[] } | null = null;
+
+    const processLine = (trimmed: string) => {
+      try {
+        const obj = JSON.parse(trimmed);
+        if (obj.type === "test_result") {
+          collectedResults.push({
+            testId: obj.test_id,
+            name: obj.name,
+            status: obj.status,
+            durationMs: obj.duration_ms,
+            message: obj.message ?? "",
+          });
+        } else if (obj.type === "summary") {
+          collectedSummary = {
+            total: obj.total,
+            passed: obj.passed,
+            failed: obj.failed,
+            avg_latency_ms: obj.avg_latency_ms ?? null,
+            critical_failures: obj.critical_failures ?? [],
+          };
+        }
+      } catch {
+        // non-JSON line — ignore
+      }
+    };
 
     child.stdout.on("data", (chunk: Buffer) => {
       buffer += chunk.toString();
@@ -776,7 +816,10 @@ Rules:
       buffer = lines.pop() ?? "";
       for (const line of lines) {
         const trimmed = line.trim();
-        if (trimmed) sendEvent(trimmed);
+        if (trimmed) {
+          processLine(trimmed);
+          sendEvent(trimmed);
+        }
       }
     });
 
@@ -787,10 +830,39 @@ Rules:
       }
     });
 
-    child.on("close", (code) => {
-      if (buffer.trim()) sendEvent(buffer.trim());
+    child.on("close", async (code) => {
+      if (buffer.trim()) {
+        processLine(buffer.trim());
+        sendEvent(buffer.trim());
+      }
       sendEvent(JSON.stringify({ type: "done", exit_code: code }));
       res.end();
+
+      // Persist the run atomically if we got a summary
+      if (collectedSummary) {
+        try {
+          await storage.saveTestRun(
+            {
+              stress,
+              total: collectedSummary.total,
+              passed: collectedSummary.passed,
+              failed: collectedSummary.failed,
+              avgLatencyMs: collectedSummary.avg_latency_ms != null ? Math.round(collectedSummary.avg_latency_ms) : null,
+              criticalFailures: collectedSummary.critical_failures,
+            },
+            collectedResults.map((r) => ({
+              runId: "",
+              testId: r.testId,
+              name: r.name,
+              status: r.status,
+              durationMs: r.durationMs,
+              message: r.message,
+            })),
+          );
+        } catch (err: any) {
+          console.error("[tests/run] Failed to persist run:", err.message);
+        }
+      }
     });
 
     child.on("error", (err) => {

@@ -13,6 +13,8 @@ import {
   FlaskConical,
   BarChart3,
   ChevronRight,
+  History,
+  RotateCcw,
 } from "lucide-react";
 
 // ---------------------------------------------------------------------------
@@ -52,6 +54,27 @@ interface StartEvent {
 
 type StreamEvent = TestResult | Summary | LogLine | StartEvent | { type: string; [k: string]: unknown };
 
+interface StoredRun {
+  id: string;
+  stress: boolean;
+  total: number;
+  passed: number;
+  failed: number;
+  avgLatencyMs: number | null;
+  criticalFailures: string[];
+  createdAt: string;
+}
+
+interface StoredResult {
+  id: string;
+  runId: string;
+  testId: string;
+  name: string;
+  status: string;
+  durationMs: number;
+  message: string;
+}
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -87,6 +110,11 @@ function passBadge(status: "PASS" | "FAIL" | "running") {
   );
 }
 
+function formatDate(iso: string) {
+  const d = new Date(iso);
+  return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
 // ---------------------------------------------------------------------------
 // Latency card
 // ---------------------------------------------------------------------------
@@ -100,18 +128,14 @@ function LatencyCard({ results }: { results: TestResult[] }) {
   const UI_THRESHOLD = 1500;
   const NODE_THRESHOLD = 2000;
 
-  // Parse the measured avg from the T10 message ("Avg latency 42.3ms (max…)")
   const uiMsg = latencyTest?.message ?? "";
   const uiMatch = uiMsg.match(/Avg latency ([\d.]+)ms/i);
   const uiMs = uiMatch ? parseFloat(uiMatch[1]) : null;
 
-  // Node creation avg comes from the S03 message field
   const nodeMsg = benchmarkTest?.message ?? "";
   const nodeMatch = nodeMsg.match(/node creation avg=([\d.]+)ms/);
   const nodeMs = nodeMatch ? parseFloat(nodeMatch[1]) : null;
 
-  // Use test status (runner already applied the threshold) when available;
-  // fall back to local threshold check so the card still works without S03.
   const uiOk = latencyTest
     ? latencyTest.status === "PASS"
     : uiMs !== null
@@ -318,6 +342,109 @@ function StressDivider() {
 }
 
 // ---------------------------------------------------------------------------
+// History panel
+// ---------------------------------------------------------------------------
+
+function HistoryPanel({
+  runs,
+  selectedRunId,
+  onSelect,
+  onRefresh,
+}: {
+  runs: StoredRun[];
+  selectedRunId: string | null;
+  onSelect: (id: string) => void;
+  onRefresh: () => void;
+}) {
+  return (
+    <div
+      className="w-[220px] shrink-0 flex flex-col border-r overflow-hidden"
+      style={{ borderColor: "rgba(255,255,255,0.06)" }}
+    >
+      <div
+        className="flex items-center justify-between px-3 py-2.5 border-b"
+        style={{ borderColor: "rgba(255,255,255,0.06)" }}
+      >
+        <div className="flex items-center gap-1.5">
+          <History className="w-3.5 h-3.5" style={{ color: "rgba(255,255,255,0.40)" }} />
+          <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: "rgba(255,255,255,0.40)" }}>
+            History
+          </span>
+        </div>
+        <button
+          data-testid="button-refresh-history"
+          onClick={onRefresh}
+          className="rounded-lg p-1 transition-colors hover:bg-white/5"
+          title="Refresh history"
+        >
+          <RotateCcw className="w-3 h-3" style={{ color: "rgba(255,255,255,0.30)" }} />
+        </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto py-1" data-testid="history-list">
+        {runs.length === 0 && (
+          <p className="px-3 py-4 text-[10px] text-center" style={{ color: "rgba(255,255,255,0.25)" }}>
+            No past runs yet
+          </p>
+        )}
+        {runs.map((run) => {
+          const pct = Math.round((run.passed / run.total) * 100);
+          const hasFail = run.failed > 0;
+          const isSelected = run.id === selectedRunId;
+          return (
+            <button
+              key={run.id}
+              data-testid={`history-run-${run.id}`}
+              onClick={() => onSelect(run.id)}
+              className="w-full text-left px-3 py-2.5 transition-colors rounded-lg mx-1"
+              style={{
+                width: "calc(100% - 8px)",
+                backgroundColor: isSelected ? "rgba(124,58,237,0.15)" : "transparent",
+                border: isSelected ? "1px solid rgba(124,58,237,0.30)" : "1px solid transparent",
+              }}
+            >
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-[10px] font-mono" style={{ color: "rgba(255,255,255,0.35)" }}>
+                  {formatDate(run.createdAt)}
+                </span>
+                {run.stress && (
+                  <Zap className="w-2.5 h-2.5 shrink-0" style={{ color: "#F97316" }} />
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <div
+                  className="flex-1 h-1 rounded-full overflow-hidden"
+                  style={{ backgroundColor: "rgba(255,255,255,0.08)" }}
+                >
+                  <div
+                    className="h-full rounded-full"
+                    style={{
+                      width: `${pct}%`,
+                      backgroundColor: hasFail ? "#EF4444" : "#22C55E",
+                    }}
+                  />
+                </div>
+                <span
+                  className="text-[10px] font-mono font-bold shrink-0"
+                  style={{ color: hasFail ? "#EF4444" : "#22C55E" }}
+                >
+                  {run.passed}/{run.total}
+                </span>
+              </div>
+              {run.avgLatencyMs != null && (
+                <p className="text-[9px] font-mono mt-0.5" style={{ color: "rgba(255,255,255,0.25)" }}>
+                  avg {run.avgLatencyMs}ms
+                </p>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Main page
 // ---------------------------------------------------------------------------
 
@@ -330,6 +457,12 @@ export default function TestsPage() {
   const [startEvent, setStartEvent] = useState<StartEvent | null>(null);
   const [currentTest, setCurrentTest] = useState<string | null>(null);
   const [stderrLines, setStderrLines] = useState<string[]>([]);
+
+  // History state
+  const [historyRuns, setHistoryRuns] = useState<StoredRun[]>([]);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [replayResults, setReplayResults] = useState<StoredResult[] | null>(null);
+  const [loadingReplay, setLoadingReplay] = useState(false);
 
   const esRef = useRef<{ abort: () => void } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -344,17 +477,57 @@ export default function TestsPage() {
     scrollToBottom();
   }, [results, stderrLines, summary]);
 
+  const fetchHistory = useCallback(async () => {
+    try {
+      const resp = await fetch("/api/tests/runs");
+      if (resp.ok) {
+        const data = await resp.json();
+        setHistoryRuns(data);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchHistory();
+  }, [fetchHistory]);
+
+  const selectRun = async (id: string) => {
+    if (running) return;
+    setSelectedRunId(id);
+    setLoadingReplay(true);
+    try {
+      const resp = await fetch(`/api/tests/runs/${id}`);
+      if (resp.ok) {
+        const data: StoredResult[] = await resp.json();
+        setReplayResults(data);
+        // Clear live results so the replay is shown
+        setResults([]);
+        setSummary(null);
+        setStartEvent(null);
+        setStressStarted(false);
+        setStderrLines([]);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLoadingReplay(false);
+    }
+  };
+
   const runTests = () => {
-    // Reset state
+    // Reset state, clear replay
     setResults([]);
     setSummary(null);
     setStressStarted(false);
     setStartEvent(null);
     setCurrentTest(null);
     setStderrLines([]);
+    setReplayResults(null);
+    setSelectedRunId(null);
     setRunning(true);
 
-    // Use fetch + ReadableStream to consume the SSE from a POST endpoint
     const ctrl = new AbortController();
     esRef.current = null;
 
@@ -408,6 +581,8 @@ export default function TestsPage() {
 
         setRunning(false);
         setCurrentTest(null);
+        // Refresh history after run completes
+        setTimeout(fetchHistory, 500);
       })
       .catch((err) => {
         if (err.name !== "AbortError") {
@@ -417,7 +592,6 @@ export default function TestsPage() {
         setCurrentTest(null);
       });
 
-    // Store abort controller on the ref so stop button works
     esRef.current = { abort: () => ctrl.abort() };
   };
 
@@ -427,9 +601,39 @@ export default function TestsPage() {
     setCurrentTest(null);
   };
 
-  const coreResults = results.filter((r) => r.test_id.startsWith("T"));
-  const stressResults = results.filter((r) => r.test_id.startsWith("S"));
+  // Convert stored replay results into TestResult shape for display
+  const replayAsTestResults: TestResult[] = (replayResults ?? []).map((r) => ({
+    type: "test_result",
+    test_id: r.testId,
+    name: r.name,
+    status: r.status as "PASS" | "FAIL",
+    duration_ms: r.durationMs,
+    message: r.message,
+  }));
+
+  const displayResults = replayResults !== null ? replayAsTestResults : results;
+
+  // Build a replay summary from stored run
+  const replaySummary: Summary | null = (() => {
+    if (replayResults === null || selectedRunId === null) return null;
+    const run = historyRuns.find((r) => r.id === selectedRunId);
+    if (!run) return null;
+    return {
+      type: "summary",
+      total: run.total,
+      passed: run.passed,
+      failed: run.failed,
+      avg_latency_ms: run.avgLatencyMs,
+      critical_failures: run.criticalFailures ?? [],
+    };
+  })();
+
+  const displaySummary = replayResults !== null ? replaySummary : summary;
+
+  const coreResults = displayResults.filter((r) => r.test_id.startsWith("T"));
+  const stressResults = displayResults.filter((r) => r.test_id.startsWith("S"));
   const totalExpected = startEvent ? startEvent.total_core + (startEvent.stress ? 3 : 0) : null;
+  const showStressDivider = replayResults !== null ? stressResults.length > 0 : stressStarted;
 
   return (
     <div
@@ -509,9 +713,47 @@ export default function TestsPage() {
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 flex gap-0">
+      <div className="flex-1 min-h-0 flex gap-0 overflow-hidden">
+        {/* History sidebar */}
+        <HistoryPanel
+          runs={historyRuns}
+          selectedRunId={selectedRunId}
+          onSelect={selectRun}
+          onRefresh={fetchHistory}
+        />
+
         {/* Main stream panel */}
         <div className="flex-1 min-w-0 flex flex-col min-h-0">
+          {/* Replay banner */}
+          {replayResults !== null && selectedRunId !== null && (
+            <div
+              className="shrink-0 flex items-center gap-2 px-4 py-2 border-b text-xs font-mono"
+              style={{
+                borderColor: "rgba(255,255,255,0.06)",
+                backgroundColor: "rgba(124,58,237,0.07)",
+                color: "#A78BFA",
+              }}
+              data-testid="banner-replay"
+            >
+              <History className="w-3 h-3" />
+              Replaying past run — {formatDate(historyRuns.find((r) => r.id === selectedRunId)?.createdAt ?? "")}
+              <button
+                data-testid="button-clear-replay"
+                onClick={() => { setReplayResults(null); setSelectedRunId(null); }}
+                className="ml-auto text-[10px] px-2 py-0.5 rounded-md"
+                style={{ backgroundColor: "rgba(124,58,237,0.15)", color: "#A78BFA" }}
+              >
+                Clear
+              </button>
+            </div>
+          )}
+
+          {loadingReplay && (
+            <div className="shrink-0 flex items-center justify-center py-6">
+              <Loader2 className="w-5 h-5 animate-spin" style={{ color: "#A78BFA" }} />
+            </div>
+          )}
+
           {/* Progress bar */}
           {running && totalExpected && (
             <div
@@ -542,7 +784,7 @@ export default function TestsPage() {
 
           <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4 space-y-2" ref={scrollRef}>
             {/* Empty state */}
-            {results.length === 0 && !running && !summary && (
+            {displayResults.length === 0 && !running && !displaySummary && !loadingReplay && (
               <div className="flex flex-col items-center justify-center h-full gap-4 py-16">
                 <div
                   className="w-16 h-16 rounded-2xl flex items-center justify-center"
@@ -599,7 +841,7 @@ export default function TestsPage() {
             </AnimatePresence>
 
             {/* Stress divider + stress rows */}
-            {stressStarted && <StressDivider />}
+            {showStressDivider && <StressDivider />}
             <AnimatePresence>
               {stressResults.map((r, i) => (
                 <TestRow key={r.test_id} result={r} index={i} />
@@ -636,13 +878,13 @@ export default function TestsPage() {
         </div>
 
         {/* Right panel: summary + latency */}
-        {(summary || results.some((r) => r.test_id === "T10" || r.test_id === "S03")) && (
+        {(displaySummary || displayResults.some((r) => r.test_id === "T10" || r.test_id === "S03")) && (
           <div
             className="w-[300px] shrink-0 flex flex-col gap-4 p-4 border-l overflow-y-auto"
             style={{ borderColor: "rgba(255,255,255,0.06)" }}
           >
-            {summary && <SummaryCard summary={summary} />}
-            <LatencyCard results={results} />
+            {displaySummary && <SummaryCard summary={displaySummary} />}
+            <LatencyCard results={displayResults} />
           </div>
         )}
       </div>
