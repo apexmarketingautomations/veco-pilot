@@ -124,11 +124,13 @@ export function CommandRail() {
         </p>
 
         <div className="space-y-2">
-          {[
-            { label: "Resolve", status: isConnected ? "online" : ("offline" as const) },
-            { label: "Ngrok", status: (bridgeUrl ? "online" : "offline") as "online" | "offline" },
-            { label: "API", status: "online" as const },
-          ].map(({ label, status }) => (
+          {(
+            [
+              { label: "Resolve", status: isConnected ? "online" : "offline" },
+              { label: "Ngrok", status: bridgeUrl ? "online" : "offline" },
+              { label: "API", status: "online" },
+            ] as { label: string; status: "online" | "degraded" | "offline" }[]
+          ).map(({ label, status }) => (
             <div key={label} className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <PulseDot status={status} />

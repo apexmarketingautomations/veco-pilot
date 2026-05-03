@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertScriptSchema, insertCommandHistorySchema, insertBridgeSettingsSchema, insertPipelineJobSchema, insertFaceSwapJobSchema } from "@shared/schema";
+import { insertScriptSchema, insertCommandHistorySchema, insertBridgeSettingsSchema, insertPipelineJobSchema } from "@shared/schema";
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
@@ -265,7 +265,6 @@ export async function registerRoutes(
             status: "complete",
             progress: 100,
             videoUrl: data.video_url || null,
-            completedAt: new Date(),
           });
           await storage.createPipelineEvent({
             jobId: job.id,
@@ -422,7 +421,7 @@ export async function registerRoutes(
       sourcePath,
       targetPath,
       status: "pending",
-      options: JSON.stringify(options || {}),
+      options: options || {},
     });
 
     if (!bridgeUrl) {

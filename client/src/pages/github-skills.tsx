@@ -76,7 +76,7 @@ function SkillsBrowser() {
 
   const syncAll = useMutation({
     mutationFn: (): Promise<SyncResult> =>
-      apiRequest("POST", "/api/github/sync", {}),
+      apiRequest("POST", "/api/github/sync", {}).then((r) => r.json()),
     onSuccess: (data: SyncResult) => {
       toast({
         title: `Synced ${data.synced.length} files`,
@@ -92,7 +92,7 @@ function SkillsBrowser() {
 
   const syncFile = useMutation({
     mutationFn: (path: string): Promise<SyncResult> =>
-      apiRequest("POST", `/api/github/sync/${encodeURIComponent(path)}`, {}),
+      apiRequest("POST", `/api/github/sync/${encodeURIComponent(path)}`, {}).then((r) => r.json()),
     onSuccess: (data: SyncResult, path: string) => {
       toast({ title: `Synced`, description: path });
     },

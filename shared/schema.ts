@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, integer, boolean, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, boolean, timestamp, jsonb } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -66,7 +66,7 @@ export const faceSwapJobs = pgTable("face_swap_jobs", {
   sourcePath: text("source_path").notNull(),
   targetPath: text("target_path").notNull(),
   outputPath: text("output_path"),
-  options: text("options").default("{}"), // JSON: { faceSelectorMode, faceEnhancer, outputQuality, processorModel }
+  options: jsonb("options").$type<{ faceSelectorMode?: string; faceEnhancer?: boolean; outputQuality?: number; processorModel?: string }>().default({}),
   error: text("error"),
   createdAt: timestamp("created_at").defaultNow(),
 });

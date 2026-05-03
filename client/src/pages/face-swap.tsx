@@ -50,8 +50,7 @@ function StatusBadge({ status }: { status: string }) {
 
 function JobCard({ job }: { job: FaceSwapJob }) {
   const [expanded, setExpanded] = useState(false);
-  let opts: Record<string, any> = {};
-  try { opts = JSON.parse(job.options || "{}"); } catch {}
+  const opts: Record<string, any> = (job.options as Record<string, any>) || {};
 
   return (
     <motion.div
