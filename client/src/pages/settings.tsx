@@ -110,10 +110,11 @@ export default function SettingsPage() {
   });
 
   const contexts = [
-    { value: "fusion", label: "Fusion", desc: "VFX compositing" },
-    { value: "color", label: "Color", desc: "Color grading" },
-    { value: "edit", label: "Edit", desc: "Timeline editing" },
-    { value: "fairlight", label: "Fairlight", desc: "Audio mixing" },
+    { value: "fusion",    label: "Fusion",    desc: "VFX compositing" },
+    { value: "color",     label: "Color",     desc: "Color grading" },
+    { value: "edit",      label: "Edit",      desc: "Timeline editing" },
+    { value: "fairlight", label: "Audio",     desc: "Audio mixing" },
+    { value: "blender",   label: "Blender",   desc: "3D / Blender scenes" },
   ];
 
   return (

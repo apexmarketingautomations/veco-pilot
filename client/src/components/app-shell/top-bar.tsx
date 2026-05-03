@@ -1,5 +1,6 @@
 import { useBridgeStore } from "@/lib/bridge-store";
 import { useQuery } from "@tanstack/react-query";
+import { useLocation } from "wouter";
 import type { PipelineJob } from "@shared/schema";
 
 function PulseDot({ status }: { status: "online" | "degraded" | "offline" }) {
@@ -29,6 +30,7 @@ interface PingResult {
 
 export function TopBar() {
   const { isConnected } = useBridgeStore();
+  const [, navigate] = useLocation();
 
   const { data: jobs = [] } = useQuery<PipelineJob[]>({
     queryKey: ["/api/pipeline/jobs"],
@@ -129,9 +131,11 @@ export function TopBar() {
           style={{ backgroundColor: "rgba(255,255,255,0.08)" }}
         />
 
-        <div
-          className="flex items-center gap-2"
+        <button
+          className="flex items-center gap-2 transition-opacity hover:opacity-80"
           data-testid="status-active-jobs"
+          onClick={() => navigate("/pipeline")}
+          title="Open Pipeline Studio"
         >
           <span
             className="text-xs font-mono"
@@ -155,7 +159,7 @@ export function TopBar() {
           >
             {activeJobs}
           </span>
-        </div>
+        </button>
 
         <div
           className="w-px h-4"

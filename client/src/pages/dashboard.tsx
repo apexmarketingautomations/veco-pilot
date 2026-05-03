@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useLocation } from "wouter";
 import { useBridgeStore } from "@/lib/bridge-store";
 import { CommandPalette } from "@/components/dashboard/command-palette";
 import { useQuery } from "@tanstack/react-query";
@@ -15,6 +16,7 @@ import {
   Scissors,
   Music,
   Box,
+  ExternalLink,
 } from "lucide-react";
 import type { PipelineJob } from "@shared/schema";
 
@@ -183,6 +185,7 @@ function LiveCommandBar() {
 
 function ActivePipelineCard() {
   const [expanded, setExpanded] = useState(false);
+  const [, navigate] = useLocation();
 
   const { data: jobs = [] } = useQuery<PipelineJob[]>({
     queryKey: ["/api/pipeline/jobs"],
@@ -197,41 +200,52 @@ function ActivePipelineCard() {
   return (
     <GlassCard>
       <div className="p-4">
-        <button
-          className="w-full flex items-center justify-between"
-          onClick={() => setExpanded((v) => !v)}
-          data-testid="btn-expand-active-pipeline"
-        >
-          <div className="flex items-center gap-2">
-            <span
-              className="text-xs font-semibold uppercase tracking-wider"
-              style={{ color: "rgba(255,255,255,0.55)" }}
-            >
-              Active Pipeline
-            </span>
-            <span
-              className="text-[10px] font-mono px-1.5 py-0.5 rounded"
-              style={{
-                backgroundColor:
-                  running.length > 0
-                    ? "rgba(79,140,255,0.12)"
-                    : "rgba(255,255,255,0.05)",
-                color:
-                  running.length > 0
-                    ? "#6AA6FF"
-                    : "rgba(255,255,255,0.35)",
-                border: `1px solid ${running.length > 0 ? "rgba(79,140,255,0.2)" : "rgba(255,255,255,0.06)"}`,
-              }}
-            >
-              {running.length + pending.length} active
-            </span>
-          </div>
-          {expanded ? (
-            <ChevronDown className="w-4 h-4" style={{ color: "rgba(255,255,255,0.35)" }} />
-          ) : (
-            <ChevronRight className="w-4 h-4" style={{ color: "rgba(255,255,255,0.35)" }} />
-          )}
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            className="flex-1 flex items-center justify-between"
+            onClick={() => setExpanded((v) => !v)}
+            data-testid="btn-expand-active-pipeline"
+          >
+            <div className="flex items-center gap-2">
+              <span
+                className="text-xs font-semibold uppercase tracking-wider"
+                style={{ color: "rgba(255,255,255,0.55)" }}
+              >
+                Active Pipeline
+              </span>
+              <span
+                className="text-[10px] font-mono px-1.5 py-0.5 rounded"
+                style={{
+                  backgroundColor:
+                    running.length > 0
+                      ? "rgba(79,140,255,0.12)"
+                      : "rgba(255,255,255,0.05)",
+                  color:
+                    running.length > 0
+                      ? "#6AA6FF"
+                      : "rgba(255,255,255,0.35)",
+                  border: `1px solid ${running.length > 0 ? "rgba(79,140,255,0.2)" : "rgba(255,255,255,0.06)"}`,
+                }}
+              >
+                {running.length + pending.length} active
+              </span>
+            </div>
+            {expanded ? (
+              <ChevronDown className="w-4 h-4" style={{ color: "rgba(255,255,255,0.35)" }} />
+            ) : (
+              <ChevronRight className="w-4 h-4" style={{ color: "rgba(255,255,255,0.35)" }} />
+            )}
+          </button>
+          <button
+            onClick={() => navigate("/pipeline")}
+            data-testid="btn-goto-pipeline"
+            title="Open Pipeline Studio"
+            className="w-6 h-6 flex items-center justify-center rounded-md shrink-0 transition-colors hover:bg-white/5"
+            style={{ color: "rgba(255,255,255,0.25)" }}
+          >
+            <ExternalLink className="w-3 h-3" />
+          </button>
+        </div>
 
         <AnimatePresence>
           {expanded && (
@@ -358,6 +372,7 @@ function ActivePipelineCard() {
 function ResolveStateCard() {
   const { isConnected, bridgeUrl } = useBridgeStore();
   const [expanded, setExpanded] = useState(false);
+  const [, navigate] = useLocation();
 
   const stateItems = [
     { label: "Connection", value: isConnected ? "Live" : "Offline", ok: isConnected },
@@ -369,29 +384,40 @@ function ResolveStateCard() {
   return (
     <GlassCard>
       <div className="p-4">
-        <button
-          className="w-full flex items-center justify-between"
-          onClick={() => setExpanded((v) => !v)}
-          data-testid="btn-expand-resolve-state"
-        >
-          <div className="flex items-center gap-2">
-            <span
-              className="text-xs font-semibold uppercase tracking-wider"
-              style={{ color: "rgba(255,255,255,0.55)" }}
-            >
-              Resolve State
-            </span>
-            <span
-              className="w-2 h-2 rounded-full"
-              style={{ backgroundColor: isConnected ? "#22C55E" : "#3F3F46" }}
-            />
-          </div>
-          {expanded ? (
-            <ChevronDown className="w-4 h-4" style={{ color: "rgba(255,255,255,0.35)" }} />
-          ) : (
-            <ChevronRight className="w-4 h-4" style={{ color: "rgba(255,255,255,0.35)" }} />
-          )}
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            className="flex-1 flex items-center justify-between"
+            onClick={() => setExpanded((v) => !v)}
+            data-testid="btn-expand-resolve-state"
+          >
+            <div className="flex items-center gap-2">
+              <span
+                className="text-xs font-semibold uppercase tracking-wider"
+                style={{ color: "rgba(255,255,255,0.55)" }}
+              >
+                Resolve State
+              </span>
+              <span
+                className="w-2 h-2 rounded-full"
+                style={{ backgroundColor: isConnected ? "#22C55E" : "#3F3F46" }}
+              />
+            </div>
+            {expanded ? (
+              <ChevronDown className="w-4 h-4" style={{ color: "rgba(255,255,255,0.35)" }} />
+            ) : (
+              <ChevronRight className="w-4 h-4" style={{ color: "rgba(255,255,255,0.35)" }} />
+            )}
+          </button>
+          <button
+            onClick={() => navigate("/resolve-ops")}
+            data-testid="btn-goto-resolve-ops"
+            title="Open Resolve Ops"
+            className="w-6 h-6 flex items-center justify-center rounded-md shrink-0 transition-colors hover:bg-white/5"
+            style={{ color: "rgba(255,255,255,0.25)" }}
+          >
+            <ExternalLink className="w-3 h-3" />
+          </button>
+        </div>
 
         <AnimatePresence>
           {expanded && (
@@ -516,7 +542,7 @@ export default function Dashboard() {
               className="text-xs font-semibold uppercase tracking-wider mb-3"
               style={{ color: "rgba(255,255,255,0.35)" }}
             >
-              Quick Actions — {context.charAt(0).toUpperCase() + context.slice(1)}
+              Quick Actions — {contexts.find((c) => c.id === context)?.label ?? context}
             </p>
             <CommandPalette />
           </div>
