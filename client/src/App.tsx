@@ -15,6 +15,7 @@ import NotFound from "@/pages/not-found";
 import AnalyticsPage from "@/pages/analytics";
 import SettingsPage from "@/pages/settings";
 import ResolveOpsPage from "@/pages/resolve-ops";
+import TestsPage from "@/pages/tests";
 import { useBridgeStore } from "@/lib/bridge-store";
 
 function AnimatedRoute({ component: Component }: { component: React.ComponentType }) {
@@ -42,6 +43,7 @@ function AppRouter() {
         <Route path="/face-swap" component={() => <AnimatedRoute component={FaceSwapPage} />} />
         <Route path="/resolve-ops" component={() => <AnimatedRoute component={ResolveOpsPage} />} />
         <Route path="/analytics" component={() => <AnimatedRoute component={AnalyticsPage} />} />
+        <Route path="/tests" component={() => <AnimatedRoute component={TestsPage} />} />
         <Route path="/settings" component={() => <AnimatedRoute component={SettingsPage} />} />
         <Route component={() => <AnimatedRoute component={NotFound} />} />
       </Switch>

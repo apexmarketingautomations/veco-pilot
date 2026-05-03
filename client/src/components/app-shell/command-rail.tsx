@@ -11,6 +11,7 @@ import {
   Link2,
   UserRound,
   Github,
+  FlaskConical,
 } from "lucide-react";
 
 function PulseDot({ status }: { status: "online" | "degraded" | "offline" }) {
@@ -43,6 +44,7 @@ const navItems = [
   { path: "/resolve-ops", label: "Resolve Ops", icon: Cpu, testId: "nav-resolve-ops" },
   { path: "/skills", label: "GitHub Skills", icon: Github, testId: "nav-github-skills" },
   { path: "/analytics", label: "Analytics", icon: Activity, testId: "nav-analytics" },
+  { path: "/tests", label: "Test Suite", icon: FlaskConical, testId: "nav-tests" },
   { path: "/settings", label: "Settings", icon: Settings, testId: "nav-settings" },
 ];
 

@@ -6,6 +6,7 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import Anthropic from "@anthropic-ai/sdk";
+import { spawn } from "child_process";
 
 const anthropic = new Anthropic({
   apiKey: process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY,
@@ -734,6 +735,72 @@ Rules:
     }
 
     res.json({ message: `Event '${event}' received but not handled` });
+  });
+
+  // --- TEST RUNNER (SSE) ---
+
+  app.post("/api/tests/run", async (req, res) => {
+    const settings = await storage.getBridgeSettings();
+    const bridgeUrl = settings.bridgeUrl || "http://localhost:5050";
+    const stress = req.body?.stress === true;
+
+    const scriptPath = path.join(SKILLS_DIR, "test_runner.py");
+    if (!fs.existsSync(scriptPath)) {
+      return res.status(404).json({ message: "test_runner.py not found in attached_assets/" });
+    }
+
+    // Set up SSE headers
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders();
+
+    const args = ["--url", bridgeUrl];
+    if (stress) args.push("--stress");
+
+    const child = spawn("python3", [scriptPath, ...args], {
+      cwd: SKILLS_DIR,
+      env: { ...process.env },
+    });
+
+    const sendEvent = (data: string) => {
+      res.write(`data: ${data}\n\n`);
+    };
+
+    let buffer = "";
+
+    child.stdout.on("data", (chunk: Buffer) => {
+      buffer += chunk.toString();
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (trimmed) sendEvent(trimmed);
+      }
+    });
+
+    child.stderr.on("data", (chunk: Buffer) => {
+      const msg = chunk.toString().trim();
+      if (msg) {
+        sendEvent(JSON.stringify({ type: "log", level: "stderr", message: msg }));
+      }
+    });
+
+    child.on("close", (code) => {
+      if (buffer.trim()) sendEvent(buffer.trim());
+      sendEvent(JSON.stringify({ type: "done", exit_code: code }));
+      res.end();
+    });
+
+    child.on("error", (err) => {
+      sendEvent(JSON.stringify({ type: "error", message: err.message }));
+      res.end();
+    });
+
+    req.on("close", () => {
+      child.kill("SIGTERM");
+    });
   });
 
   return httpServer;
