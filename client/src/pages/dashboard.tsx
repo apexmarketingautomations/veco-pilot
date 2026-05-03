@@ -1,145 +1,489 @@
-import { BridgeConnection } from "@/components/dashboard/bridge-connection";
-import { CommandPalette } from "@/components/dashboard/command-palette";
-import { ConsoleOutput } from "@/components/dashboard/console-output";
-import { MagicBar } from "@/components/dashboard/magic-bar";
-import { ScriptLibrary } from "@/components/dashboard/script-library";
+import { useState } from "react";
 import { useBridgeStore } from "@/lib/bridge-store";
-import { useLocation } from "wouter";
-import { 
-  Layers, 
-  Palette, 
-  Scissors, 
+import { CommandPalette } from "@/components/dashboard/command-palette";
+import { useQuery } from "@tanstack/react-query";
+import { motion, AnimatePresence } from "framer-motion";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+  Sparkles,
+  ArrowRight,
+  Loader2,
+  ChevronDown,
+  ChevronRight,
+  Layers,
+  Palette,
+  Scissors,
   Music,
-  Settings,
-  Menu,
-  GitBranch,
-  LayoutDashboard,
-  Github,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
+import type { PipelineJob } from "@shared/schema";
+
+const contexts = [
+  { id: "fusion", label: "Fusion", icon: Layers },
+  { id: "color", label: "Color", icon: Palette },
+  { id: "edit", label: "Edit", icon: Scissors },
+  { id: "fairlight", label: "Audio", icon: Music },
+] as const;
+
+function GlassCard({
+  children,
+  className = "",
+  accent = false,
+}: {
+  children: React.ReactNode;
+  className?: string;
+  accent?: boolean;
+}) {
+  return (
+    <motion.div
+      whileHover={{ y: -2 }}
+      transition={{ duration: 0.18, ease: [0.4, 0, 0.2, 1] }}
+      className={`rounded-2xl overflow-hidden ${className}`}
+      style={{
+        backgroundColor: "rgba(15,22,35,0.75)",
+        backdropFilter: "blur(12px)",
+        border: accent
+          ? "1px solid rgba(79,140,255,0.25)"
+          : "1px solid rgba(255,255,255,0.06)",
+        boxShadow: "0 1px 3px rgba(0,0,0,0.4), 0 0 0 1px rgba(255,255,255,0.04)",
+      }}
+    >
+      {accent && (
+        <div
+          className="h-0.5 w-full"
+          style={{ background: "linear-gradient(90deg, #4F8CFF, #6AA6FF)" }}
+        />
+      )}
+      {children}
+    </motion.div>
+  );
+}
+
+function LiveCommandBar() {
+  const { executeCommand, isConnected } = useBridgeStore();
+  const [query, setQuery] = useState("");
+  const [isProcessing, setIsProcessing] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!query.trim()) return;
+    setIsProcessing(true);
+    try {
+      await executeCommand("yolo_world", {}, query);
+      setQuery("");
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  return (
+    <GlassCard accent>
+      <div className="p-5">
+        <div className="flex items-center gap-2 mb-3">
+          <Sparkles className="w-4 h-4" style={{ color: "#6AA6FF" }} />
+          <span
+            className="text-xs font-semibold uppercase tracking-wider"
+            style={{ color: "rgba(255,255,255,0.55)" }}
+          >
+            Live Command
+          </span>
+        </div>
+        <form onSubmit={handleSubmit}>
+          <div
+            className="flex items-center gap-3 rounded-xl px-4 py-3 transition-all"
+            style={{
+              backgroundColor: "rgba(11,15,23,0.8)",
+              border: "1px solid rgba(79,140,255,0.2)",
+            }}
+          >
+            <div style={{ color: "#4F8CFF" }}>
+              {isProcessing ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Sparkles className="w-4 h-4" />
+              )}
+            </div>
+            <input
+              data-testid="input-magic-bar"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={
+                isConnected
+                  ? "Enter intent → EXECUTE (e.g. 'face', 'grade warm', 'cut silence')"
+                  : "Connect bridge first…"
+              }
+              disabled={isProcessing || !isConnected}
+              className="flex-1 bg-transparent text-sm outline-none"
+              style={{
+                color: "rgba(255,255,255,0.85)",
+                caretColor: "#4F8CFF",
+              }}
+            />
+            <button
+              type="submit"
+              data-testid="btn-magic-send"
+              disabled={!query.trim() || isProcessing || !isConnected}
+              className="flex items-center justify-center w-8 h-8 rounded-lg transition-all disabled:opacity-30"
+              style={{
+                background: "linear-gradient(135deg, #4F8CFF, #6AA6FF)",
+                boxShadow: "0 0 12px rgba(79,140,255,0.3)",
+              }}
+            >
+              <ArrowRight className="w-4 h-4 text-white" />
+            </button>
+          </div>
+        </form>
+        <p
+          className="text-[11px] mt-2"
+          style={{ color: "rgba(255,255,255,0.28)" }}
+        >
+          Natural language commands are routed through the AI pipeline to Resolve
+        </p>
+      </div>
+    </GlassCard>
+  );
+}
+
+function ActivePipelineCard() {
+  const [expanded, setExpanded] = useState(false);
+
+  const { data: jobs = [] } = useQuery<PipelineJob[]>({
+    queryKey: ["/api/pipeline/jobs"],
+    queryFn: () => fetch("/api/pipeline/jobs").then((r) => r.json()),
+    refetchInterval: 3000,
+  });
+
+  const running = jobs.filter((j) => j.status === "running");
+  const pending = jobs.filter((j) => j.status === "pending");
+  const recent = jobs.slice(0, 3);
+
+  return (
+    <GlassCard>
+      <div className="p-4">
+        <button
+          className="w-full flex items-center justify-between"
+          onClick={() => setExpanded((v) => !v)}
+          data-testid="btn-expand-active-pipeline"
+        >
+          <div className="flex items-center gap-2">
+            <span
+              className="text-xs font-semibold uppercase tracking-wider"
+              style={{ color: "rgba(255,255,255,0.55)" }}
+            >
+              Active Pipeline
+            </span>
+            <span
+              className="text-[10px] font-mono px-1.5 py-0.5 rounded"
+              style={{
+                backgroundColor:
+                  running.length > 0
+                    ? "rgba(79,140,255,0.12)"
+                    : "rgba(255,255,255,0.05)",
+                color:
+                  running.length > 0
+                    ? "#6AA6FF"
+                    : "rgba(255,255,255,0.35)",
+                border: `1px solid ${running.length > 0 ? "rgba(79,140,255,0.2)" : "rgba(255,255,255,0.06)"}`,
+              }}
+            >
+              {running.length + pending.length} active
+            </span>
+          </div>
+          {expanded ? (
+            <ChevronDown className="w-4 h-4" style={{ color: "rgba(255,255,255,0.35)" }} />
+          ) : (
+            <ChevronRight className="w-4 h-4" style={{ color: "rgba(255,255,255,0.35)" }} />
+          )}
+        </button>
+
+        <AnimatePresence>
+          {expanded && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="overflow-hidden"
+            >
+              <div className="mt-3 space-y-2">
+                {recent.length === 0 && (
+                  <p
+                    className="text-xs text-center py-4"
+                    style={{ color: "rgba(255,255,255,0.30)" }}
+                  >
+                    No pipeline jobs yet
+                  </p>
+                )}
+                {recent.map((job) => (
+                  <div
+                    key={job.id}
+                    data-testid={`pipeline-summary-${job.id}`}
+                    className="rounded-lg p-3"
+                    style={{
+                      backgroundColor: "rgba(255,255,255,0.03)",
+                      border: "1px solid rgba(255,255,255,0.05)",
+                    }}
+                  >
+                    <div className="flex items-center justify-between mb-2">
+                      <span
+                        className="text-xs font-medium truncate"
+                        style={{ color: "rgba(255,255,255,0.80)" }}
+                      >
+                        {job.title}
+                      </span>
+                      <span
+                        className="text-[10px] font-mono px-1.5 py-0.5 rounded shrink-0 ml-2"
+                        style={{
+                          backgroundColor:
+                            job.status === "running"
+                              ? "rgba(79,140,255,0.12)"
+                              : job.status === "complete"
+                              ? "rgba(34,197,94,0.12)"
+                              : job.status === "failed"
+                              ? "rgba(239,68,68,0.12)"
+                              : "rgba(255,255,255,0.05)",
+                          color:
+                            job.status === "running"
+                              ? "#6AA6FF"
+                              : job.status === "complete"
+                              ? "#22C55E"
+                              : job.status === "failed"
+                              ? "#EF4444"
+                              : "rgba(255,255,255,0.40)",
+                        }}
+                      >
+                        {job.status}
+                      </span>
+                    </div>
+                    {job.status === "running" && (
+                      <div
+                        className="w-full h-1 rounded-full overflow-hidden"
+                        style={{ backgroundColor: "rgba(255,255,255,0.08)" }}
+                      >
+                        <motion.div
+                          className="h-full rounded-full"
+                          style={{
+                            background: "linear-gradient(90deg, #4F8CFF, #6AA6FF)",
+                            width: `${job.progress ?? 10}%`,
+                          }}
+                          animate={{ width: `${job.progress ?? 10}%` }}
+                          transition={{ duration: 0.5 }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {!expanded && running.length > 0 && (
+          <div className="mt-2 space-y-1.5">
+            {running.slice(0, 2).map((job) => (
+              <div key={job.id} className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <span
+                    className="text-[11px] truncate"
+                    style={{ color: "rgba(255,255,255,0.60)" }}
+                  >
+                    {job.title}
+                  </span>
+                  <span
+                    className="text-[10px] font-mono"
+                    style={{ color: "#6AA6FF" }}
+                  >
+                    {job.progress ?? 0}%
+                  </span>
+                </div>
+                <div
+                  className="w-full h-1 rounded-full overflow-hidden"
+                  style={{ backgroundColor: "rgba(255,255,255,0.08)" }}
+                >
+                  <motion.div
+                    className="h-full rounded-full"
+                    style={{
+                      background: "linear-gradient(90deg, #4F8CFF, #6AA6FF)",
+                    }}
+                    animate={{ width: `${job.progress ?? 10}%` }}
+                    transition={{ duration: 0.5 }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </GlassCard>
+  );
+}
+
+function ResolveStateCard() {
+  const { isConnected, bridgeUrl } = useBridgeStore();
+  const [expanded, setExpanded] = useState(false);
+
+  const stateItems = [
+    { label: "Connection", value: isConnected ? "Live" : "Offline", ok: isConnected },
+    { label: "Bridge URL", value: bridgeUrl || "Not configured", ok: !!bridgeUrl },
+    { label: "Last Node", value: "—", ok: true },
+    { label: "Active Comp", value: "—", ok: true },
+  ];
+
+  return (
+    <GlassCard>
+      <div className="p-4">
+        <button
+          className="w-full flex items-center justify-between"
+          onClick={() => setExpanded((v) => !v)}
+          data-testid="btn-expand-resolve-state"
+        >
+          <div className="flex items-center gap-2">
+            <span
+              className="text-xs font-semibold uppercase tracking-wider"
+              style={{ color: "rgba(255,255,255,0.55)" }}
+            >
+              Resolve State
+            </span>
+            <span
+              className="w-2 h-2 rounded-full"
+              style={{ backgroundColor: isConnected ? "#22C55E" : "#3F3F46" }}
+            />
+          </div>
+          {expanded ? (
+            <ChevronDown className="w-4 h-4" style={{ color: "rgba(255,255,255,0.35)" }} />
+          ) : (
+            <ChevronRight className="w-4 h-4" style={{ color: "rgba(255,255,255,0.35)" }} />
+          )}
+        </button>
+
+        <AnimatePresence>
+          {expanded && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="overflow-hidden"
+            >
+              <div className="mt-3 space-y-2">
+                {stateItems.map(({ label, value, ok }) => (
+                  <div key={label} className="flex items-center justify-between">
+                    <span
+                      className="text-xs"
+                      style={{ color: "rgba(255,255,255,0.45)" }}
+                    >
+                      {label}
+                    </span>
+                    <span
+                      className="text-xs font-mono"
+                      style={{
+                        color: ok
+                          ? "rgba(255,255,255,0.75)"
+                          : "rgba(239,68,68,0.8)",
+                      }}
+                    >
+                      {value}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {!expanded && (
+          <p
+            className="mt-1 text-[11px]"
+            style={{
+              color: isConnected ? "#22C55E" : "rgba(255,255,255,0.30)",
+            }}
+          >
+            {isConnected ? "Connected to DaVinci Resolve" : "Not connected — configure bridge URL"}
+          </p>
+        )}
+      </div>
+    </GlassCard>
+  );
+}
 
 export default function Dashboard() {
   const { context, setContext } = useBridgeStore();
-  const [, navigate] = useLocation();
-
-  const contexts = [
-    { id: "fusion", label: "Fusion", icon: Layers },
-    { id: "color", label: "Color", icon: Palette },
-    { id: "edit", label: "Edit", icon: Scissors },
-    { id: "fairlight", label: "Audio", icon: Music },
-  ] as const;
 
   return (
-    <div className="flex h-full bg-background text-foreground overflow-hidden">
-      {/* Sidebar - Desktop */}
-      <div className="hidden md:block w-64 h-full shrink-0">
-        <ScriptLibrary />
-      </div>
-
-      {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Header */}
-        <header className="flex items-center justify-between p-4 border-b border-border bg-card/50 backdrop-blur-sm">
-          <div className="flex items-center gap-4">
-            <Sheet>
-              <SheetTrigger asChild>
-                <Button variant="ghost" size="icon" className="md:hidden">
-                  <Menu className="w-5 h-5" />
-                </Button>
-              </SheetTrigger>
-              <SheetContent side="left" className="p-0 w-72 border-r-border">
-                <ScriptLibrary />
-              </SheetContent>
-            </Sheet>
-            
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-orange-500 to-blue-600 p-[1px] shadow-sm">
-                <div className="w-full h-full rounded-lg bg-black flex items-center justify-center overflow-hidden">
-                    <img src="/resolve-bridge-logo.png" alt="Logo" className="w-full h-full object-cover opacity-90" />
-                </div>
-              </div>
-              <h1 className="font-bold tracking-tight hidden sm:block">Resolve Bridge</h1>
-            </div>
-
-            {/* Page nav */}
-            <div className="flex items-center gap-1 ml-2">
-              <button
-                data-testid="nav-dashboard"
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-background shadow-sm ring-1 ring-border text-foreground"
-              >
-                <LayoutDashboard className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Scripts</span>
-              </button>
-              <button
-                data-testid="nav-pipeline"
-                onClick={() => navigate("/pipeline")}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-background/50 transition-all"
-              >
-                <GitBranch className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Pipeline</span>
-              </button>
-              <button
-                data-testid="nav-skills"
-                onClick={() => navigate("/skills")}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-background/50 transition-all"
-              >
-                <Github className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Skills</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 bg-muted/50 p-1 rounded-lg border border-border">
-            {contexts.map((ctx) => (
-              <button
-                key={ctx.id}
-                data-testid={`context-${ctx.id}`}
-                onClick={() => setContext(ctx.id)}
-                className={`
-                  flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium transition-all
-                  ${context === ctx.id 
-                    ? "bg-background shadow-sm text-foreground ring-1 ring-border" 
-                    : "text-muted-foreground hover:text-foreground hover:bg-background/50"}
-                `}
-              >
-                <ctx.icon className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{ctx.label}</span>
-              </button>
-            ))}
-          </div>
-
-          <Button variant="ghost" size="icon" className="text-muted-foreground">
-            <Settings className="w-5 h-5" />
-          </Button>
-        </header>
-
-        {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto p-4 md:p-8 pb-32">
-          <div className="max-w-6xl mx-auto space-y-6">
-            <BridgeConnection />
-            
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-lg font-semibold tracking-tight capitalize">
-                  {context} Tools
-                </h2>
-                <span className="text-xs text-muted-foreground font-mono">
-                  Context: {context.toUpperCase()}
-                </span>
-              </div>
-              <CommandPalette />
-            </div>
-
-            <div className="h-[300px]">
-              <ConsoleOutput />
-            </div>
-          </div>
+    <div
+      className="flex flex-col h-full overflow-hidden"
+      style={{ backgroundColor: "#0B0F17" }}
+    >
+      <div
+        className="shrink-0 px-6 py-3 flex items-center justify-between border-b"
+        style={{ borderColor: "rgba(255,255,255,0.06)" }}
+      >
+        <div>
+          <h1
+            className="font-bold text-base"
+            style={{ color: "rgba(255,255,255,0.90)" }}
+          >
+            Live Control
+          </h1>
+          <p className="text-xs" style={{ color: "rgba(255,255,255,0.35)" }}>
+            Command interface for DaVinci Resolve
+          </p>
         </div>
 
-        {/* Magic Bar Overlay */}
-        <MagicBar />
+        <div
+          className="flex items-center gap-1 p-1 rounded-xl"
+          style={{
+            backgroundColor: "rgba(15,22,35,0.8)",
+            border: "1px solid rgba(255,255,255,0.06)",
+          }}
+        >
+          {contexts.map((ctx) => (
+            <button
+              key={ctx.id}
+              data-testid={`context-${ctx.id}`}
+              onClick={() => setContext(ctx.id)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all"
+              style={{
+                backgroundColor:
+                  context === ctx.id
+                    ? "rgba(79,140,255,0.15)"
+                    : "transparent",
+                color:
+                  context === ctx.id
+                    ? "rgba(255,255,255,0.90)"
+                    : "rgba(255,255,255,0.40)",
+                border:
+                  context === ctx.id
+                    ? "1px solid rgba(79,140,255,0.25)"
+                    : "1px solid transparent",
+              }}
+            >
+              <ctx.icon className="w-3.5 h-3.5" />
+              <span>{ctx.label}</span>
+            </button>
+          ))}
+        </div>
       </div>
+
+      <ScrollArea className="flex-1">
+        <div className="p-6 space-y-4 max-w-3xl mx-auto">
+          <LiveCommandBar />
+
+          <div className="grid grid-cols-2 gap-4">
+            <ActivePipelineCard />
+            <ResolveStateCard />
+          </div>
+
+          <div>
+            <p
+              className="text-xs font-semibold uppercase tracking-wider mb-3"
+              style={{ color: "rgba(255,255,255,0.35)" }}
+            >
+              Quick Actions — {context.charAt(0).toUpperCase() + context.slice(1)}
+            </p>
+            <CommandPalette />
+          </div>
+        </div>
+      </ScrollArea>
     </div>
   );
 }
