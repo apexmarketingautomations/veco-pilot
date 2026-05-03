@@ -1,0 +1,29 @@
+{
+  "_comment": "Autonomous Resolve AI Pipeline — Configuration",
+  "watch_dir":           "~/Desktop/AI_Incoming",
+  "output_dir":          "~/Desktop/AI_Done",
+  "frame_sample_count":  8,
+  "auto_start_render":   true,
+  "auto_move_source":    false,
+  "max_concurrent":      2,
+  "render_poll_interval": 10,
+  "render_timeout_sec":  1800,
+  "file_stable_wait_sec": 3,
+  "poll_interval_sec":   3,
+  "log_file":            "~/resolve_ai_pipeline.log",
+  "state_file":          "~/resolve_ai_pipeline_state.json",
+  "lut_paths": {
+    "cinematic_warm": "",
+    "cinematic_cool": "",
+    "natural":        "",
+    "high_contrast":  ""
+  },
+  "grade_color_labels": {
+    "cinematic_warm": "Orange",
+    "cinematic_cool": "Teal",
+    "natural":        "Green",
+    "high_contrast":  "Red",
+    "none":           null
+  },
+  "supported_extensions": [".mp4", ".mov", ".mxf", ".avi", ".mkv", ".m4v"]
+}
