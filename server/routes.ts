@@ -423,6 +423,25 @@ export async function registerRoutes(
     }
   });
 
+  // --- RESOLVE STATE ---
+
+  // Proxies to bridge /resolve/state — returns current project, timeline, page
+  app.get("/api/resolve/state", async (_req, res) => {
+    const settings = await storage.getBridgeSettings();
+    const bridgeUrl = settings.bridgeUrl;
+    if (!bridgeUrl) return res.json({ connected: false });
+
+    try {
+      const response = await fetch(`${bridgeUrl}/resolve/state`, {
+        signal: AbortSignal.timeout(4000),
+      });
+      const data = await response.json();
+      res.json({ connected: true, ...data });
+    } catch {
+      res.json({ connected: false });
+    }
+  });
+
   // --- FACE SWAP ---
 
   app.get("/api/face-swap/jobs", async (req, res) => {
