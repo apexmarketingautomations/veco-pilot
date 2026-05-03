@@ -688,12 +688,25 @@ Rules:
   // Sync a single file by path
   app.post("/api/github/sync/:filePath", async (req, res) => {
     const filePath = req.params.filePath;
+    const safeName = path.basename(filePath);
+
+    // Only allow .py and .md files, block any path traversal attempts
+    if (!/^[\w\-. ]+\.(py|md)$/i.test(safeName)) {
+      return res.status(400).json({ message: "Invalid file name. Only .py and .md files are permitted." });
+    }
+
+    const dest = path.resolve(SKILLS_DIR, safeName);
+
+    // Defense-in-depth: ensure resolved path stays inside SKILLS_DIR
+    if (!dest.startsWith(path.resolve(SKILLS_DIR) + path.sep)) {
+      return res.status(400).json({ message: "Path traversal detected." });
+    }
+
     try {
       const data = await githubApiGet(`contents/${filePath}`);
       const content = Buffer.from(data.content, "base64").toString("utf-8");
-      const dest = path.join(SKILLS_DIR, path.basename(filePath));
       fs.writeFileSync(dest, content, "utf-8");
-      res.json({ synced: [path.basename(filePath)], failed: [], skipped: [] });
+      res.json({ synced: [safeName], failed: [], skipped: [] });
     } catch (err: any) {
       res.status(502).json({ message: err.message });
     }
@@ -742,11 +755,18 @@ Rules:
         const contents = await githubApiGet("contents");
         const pyFiles = contents.filter((f: any) => f.type === "file" && f.name.endsWith(".py"));
         for (const file of pyFiles) {
+          const safeName = path.basename(file.name);
+          const dest = path.resolve(SKILLS_DIR, safeName);
+          // Skip any file that would escape SKILLS_DIR
+          if (!dest.startsWith(path.resolve(SKILLS_DIR) + path.sep)) {
+            failed.push(file.name);
+            continue;
+          }
           try {
             const data = await githubApiGet(`contents/${file.path}`);
             const content = Buffer.from(data.content, "base64").toString("utf-8");
-            fs.writeFileSync(path.join(SKILLS_DIR, file.name), content, "utf-8");
-            synced.push(file.name);
+            fs.writeFileSync(dest, content, "utf-8");
+            synced.push(safeName);
           } catch {
             failed.push(file.name);
           }

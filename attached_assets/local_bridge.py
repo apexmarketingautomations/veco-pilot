@@ -433,6 +433,19 @@ def face_swap_trigger():
     if not source or not target:
         return jsonify({"success": False, "error": "source_path and target_path are required"}), 400
 
+    # Validate paths are local filesystem paths, not URLs or shell metacharacters
+    import re as _re
+    _safe_path_re = _re.compile(r'^[\w\-./\\ :]+$')
+    for label, p in [("source_path", source), ("target_path", target), ("output_path", output)]:
+        if not _safe_path_re.match(p):
+            return jsonify({"success": False, "error": f"Invalid characters in {label}"}), 400
+
+    # Validate option keys are alphanumeric-only (no shell injection via key names)
+    _safe_key_re = _re.compile(r'^[a-zA-Z0-9_-]+$')
+    for k in options.keys():
+        if not _safe_key_re.match(str(k)):
+            return jsonify({"success": False, "error": f"Invalid option key: {k}"}), 400
+
     cmd = [
         "python", "facefusion.py",
         "--source", os.path.expanduser(source),
@@ -444,7 +457,8 @@ def face_swap_trigger():
         cmd += ["--{}".format(k), str(v)]
 
     try:
-        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # shell=False (default) — cmd is a list, so no shell injection is possible
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, shell=False)
         return jsonify({"success": True, "job_id": job_id, "status": "running", "output_path": output})
     except FileNotFoundError:
         return jsonify({"success": False, "error": "FaceFusion not found. Install it alongside local_bridge.py and run: python facefusion.py --install-dependencies"})
